@@ -1,17 +1,17 @@
 {
-  "name": "@chimbuezedavid/figma-mcp",
-  "version": "1.0.1",
+  "name": "@davidchimbueze/figma-mcp",
+  "version": "1.1.0",
   "type": "module",
   "description": "Enterprise Model Context Protocol (MCP) server & companion plugin for AI-driven UI/UX design & prototyping in Figma",
   "license": "MIT",
   "author": "Chimbueze David",
-  "homepage": "https://github.com/ChimbuezeDavid/figma-mcp#readme",
+  "homepage": "https://github.com/davidchimbueze/figma-mcp#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ChimbuezeDavid/figma-mcp.git"
+    "url": "git+https://github.com/davidchimbueze/figma-mcp.git"
   },
   "bugs": {
-    "url": "https://github.com/ChimbuezeDavid/figma-mcp/issues"
+    "url": "https://github.com/davidchimbueze/figma-mcp/issues"
   },
   "keywords": [
     "mcp",
@@ -36,7 +36,8 @@
   "scripts": {
     "build": "tsc",
     "dev": "tsx watch src/index.ts",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "test": "vitest run"
   },
   "dependencies": {
     "@figma/rest-api-spec": "^0.42.0",
@@ -51,6 +52,7 @@
     "@types/node": "^22.13.9",
     "@types/ws": "^8.5.14",
     "tsx": "^4.19.3",
-    "typescript": "^5.8.2"
+    "typescript": "^5.8.2",
+    "vitest": "^5.1.2"
   }
 }

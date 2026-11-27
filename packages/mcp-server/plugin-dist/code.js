@@ -589,6 +589,17 @@
       frame.resize(params.width || 375, params.height || 812);
       if (params.x !== void 0) frame.x = params.x;
       if (params.y !== void 0) frame.y = params.y;
+      if (!params.parentId && params.x === void 0 && params.y === void 0) {
+        const siblings = figma.currentPage.children;
+        if (siblings.length > 0) {
+          const maxRight = siblings.reduce(
+            (max, n) => "x" in n && "width" in n ? Math.max(max, n.x + n.width) : max,
+            0
+          );
+          frame.x = Math.round(maxRight + 80);
+          frame.y = 0;
+        }
+      }
       if (params.fill) {
         frame.fills = [createSolidPaint(params.fill)];
       }
@@ -1055,9 +1066,9 @@
   }
   function handleExportNodeImage(params) {
     return __async(this, null, function* () {
-      const node = figma.getNodeById(params.nodeId);
+      const node = params.nodeId ? yield figma.getNodeByIdAsync(params.nodeId) : figma.currentPage.selection[0] || figma.currentPage;
       if (!node || !("exportAsync" in node)) {
-        throw new Error(`Node '${params.nodeId}' cannot be exported.`);
+        throw new Error(`Node '${params.nodeId || "selection"}' cannot be exported.`);
       }
       const bytes = yield node.exportAsync({
         format: "PNG",
@@ -1068,6 +1079,7 @@
         nodeId: node.id,
         name: node.name,
         format: "PNG",
+        base64,
         base64Data: `data:image/png;base64,${base64}`
       };
     });
@@ -2538,6 +2550,653 @@
     });
   }
 
+  // src/handlers/figjam.ts
+  function assertFigJam(action) {
+    if (figma.editorType !== "figjam") {
+      throw new Error(
+        `'${action}' is only supported in FigJam files (current editorType: '${figma.editorType}').`
+      );
+    }
+  }
+  function setSublayerText(sublayer, text) {
+    return __async(this, null, function* () {
+      const font = sublayer.fontName !== figma.mixed ? sublayer.fontName : { family: "Inter", style: "Regular" };
+      try {
+        yield figma.loadFontAsync(font);
+      } catch (e) {
+        yield ensureFontLoaded("Inter", "Regular");
+      }
+      sublayer.characters = text;
+    });
+  }
+  function handleCreateStickyNote(params) {
+    return __async(this, null, function* () {
+      assertFigJam("create_sticky_note");
+      const sticky = figma.createSticky();
+      yield setSublayerText(sticky.text, params.text);
+      if (params.authorVisible !== void 0) {
+        sticky.authorVisible = params.authorVisible;
+      }
+      if (params.isWideWidth !== void 0) {
+        sticky.isWideWidth = params.isWideWidth;
+      }
+      if (params.color) {
+        sticky.fills = [createSolidPaint(params.color)];
+      }
+      if (params.x !== void 0) sticky.x = params.x;
+      if (params.y !== void 0) sticky.y = params.y;
+      return {
+        id: sticky.id,
+        type: sticky.type,
+        text: sticky.text.characters,
+        authorVisible: sticky.authorVisible,
+        isWideWidth: sticky.isWideWidth,
+        x: sticky.x,
+        y: sticky.y,
+        width: sticky.width,
+        height: sticky.height
+      };
+    });
+  }
+  function handleCreateConnector(params) {
+    return __async(this, null, function* () {
+      assertFigJam("create_connector");
+      const connector = figma.createConnector();
+      if (params.startNodeId) {
+        const startNode = yield figma.getNodeByIdAsync(params.startNodeId);
+        if (!startNode) throw new Error(`Start node '${params.startNodeId}' not found`);
+        connector.connectorStart = {
+          endpointNodeId: startNode.id,
+          magnet: params.startMagnet || "AUTO"
+        };
+      } else if (params.startPosition) {
+        connector.connectorStart = { position: params.startPosition };
+      } else {
+        throw new Error("Either 'startNodeId' or 'startPosition' is required");
+      }
+      if (params.endNodeId) {
+        const endNode = yield figma.getNodeByIdAsync(params.endNodeId);
+        if (!endNode) throw new Error(`End node '${params.endNodeId}' not found`);
+        connector.connectorEnd = {
+          endpointNodeId: endNode.id,
+          magnet: params.endMagnet || "AUTO"
+        };
+      } else if (params.endPosition) {
+        connector.connectorEnd = { position: params.endPosition };
+      } else {
+        throw new Error("Either 'endNodeId' or 'endPosition' is required");
+      }
+      if (params.lineType) {
+        connector.connectorLineType = params.lineType;
+      }
+      if (params.startStrokeCap) {
+        connector.connectorStartStrokeCap = params.startStrokeCap;
+      }
+      if (params.endStrokeCap) {
+        connector.connectorEndStrokeCap = params.endStrokeCap;
+      }
+      if (params.strokeColor) {
+        connector.strokes = [createSolidPaint(params.strokeColor)];
+      }
+      if (params.strokeWeight !== void 0) {
+        connector.strokeWeight = params.strokeWeight;
+      }
+      if (params.dashPattern) {
+        connector.dashPattern = params.dashPattern;
+      }
+      if (params.text !== void 0) {
+        yield setSublayerText(connector.text, params.text);
+      }
+      return {
+        id: connector.id,
+        type: connector.type,
+        lineType: connector.connectorLineType,
+        start: connector.connectorStart,
+        end: connector.connectorEnd,
+        startStrokeCap: connector.connectorStartStrokeCap,
+        endStrokeCap: connector.connectorEndStrokeCap,
+        text: connector.text.characters
+      };
+    });
+  }
+  function handleCreateShapeWithText(params) {
+    return __async(this, null, function* () {
+      assertFigJam("create_shape_with_text");
+      const shape = figma.createShapeWithText();
+      shape.shapeType = params.shapeType || "ROUNDED_RECTANGLE";
+      if (params.text !== void 0) {
+        yield setSublayerText(shape.text, params.text);
+      }
+      if (params.fill) {
+        shape.fills = [createSolidPaint(params.fill)];
+      }
+      if (params.strokeColor) {
+        shape.strokes = [createSolidPaint(params.strokeColor)];
+      }
+      if (params.strokeWeight !== void 0) {
+        shape.strokeWeight = params.strokeWeight;
+      }
+      if (params.width !== void 0 && params.height !== void 0) {
+        shape.resize(params.width, params.height);
+      }
+      if (params.x !== void 0) shape.x = params.x;
+      if (params.y !== void 0) shape.y = params.y;
+      return {
+        id: shape.id,
+        type: shape.type,
+        shapeType: shape.shapeType,
+        text: shape.text.characters,
+        x: shape.x,
+        y: shape.y,
+        width: shape.width,
+        height: shape.height
+      };
+    });
+  }
+
+  // src/handlers/slides.ts
+  function assertSlides(action) {
+    if (figma.editorType !== "slides") {
+      throw new Error(
+        `'${action}' is only supported in Figma Slides files (current editorType: '${figma.editorType}').`
+      );
+    }
+  }
+  function handleCreateSlide(params) {
+    return __async(this, null, function* () {
+      assertSlides("create_slide");
+      const slide = params.row !== void 0 || params.col !== void 0 ? figma.createSlide(params.row, params.col) : figma.createSlide();
+      if (params.name) {
+        slide.name = params.name;
+      } else if (params.title) {
+        slide.name = params.title;
+      }
+      if (params.fill) {
+        slide.fills = [createSolidPaint(params.fill)];
+      }
+      if (params.isSkippedSlide !== void 0) {
+        slide.isSkippedSlide = params.isSkippedSlide;
+      }
+      const layout = params.layout || (params.title ? "TITLE_AND_BODY" : "BLANK");
+      const textFill = createSolidPaint(params.textColor || "#111827");
+      if (layout !== "BLANK" && params.title) {
+        const titleFont = yield ensureFontLoaded("Inter", "Bold");
+        const titleNode = figma.createText();
+        titleNode.fontName = titleFont;
+        titleNode.fontSize = layout === "TITLE" ? 84 : 64;
+        titleNode.characters = params.title;
+        titleNode.fills = [textFill];
+        titleNode.resize(Math.max(400, slide.width - 240), titleNode.height);
+        titleNode.textAutoResize = "HEIGHT";
+        titleNode.x = 120;
+        titleNode.y = layout === "TITLE" ? Math.round(slide.height * 0.36) : 120;
+        slide.appendChild(titleNode);
+        if (params.subtitle) {
+          const subFont = yield ensureFontLoaded("Inter", "Regular");
+          const subNode = figma.createText();
+          subNode.fontName = subFont;
+          subNode.fontSize = layout === "TITLE" ? 36 : 32;
+          subNode.characters = params.subtitle;
+          subNode.fills = [textFill];
+          subNode.opacity = 0.8;
+          subNode.resize(Math.max(400, slide.width - 240), subNode.height);
+          subNode.textAutoResize = "HEIGHT";
+          subNode.x = 120;
+          subNode.y = titleNode.y + titleNode.height + 32;
+          slide.appendChild(subNode);
+        }
+      }
+      return {
+        id: slide.id,
+        type: slide.type,
+        name: slide.name,
+        width: slide.width,
+        height: slide.height,
+        x: slide.x,
+        y: slide.y,
+        isSkippedSlide: slide.isSkippedSlide
+      };
+    });
+  }
+  function handleGetSlideGrid() {
+    return __async(this, null, function* () {
+      assertSlides("get_slide_grid");
+      const grid = figma.getSlideGrid();
+      const rows = grid.map(
+        (row, rowIndex) => row.map((slide, colIndex) => ({
+          id: slide.id,
+          name: slide.name,
+          row: rowIndex,
+          col: colIndex,
+          width: slide.width,
+          height: slide.height,
+          isSkippedSlide: slide.isSkippedSlide
+        }))
+      );
+      return {
+        rowCount: rows.length,
+        totalSlides: rows.reduce((sum, r) => sum + r.length, 0),
+        grid: rows
+      };
+    });
+  }
+
+  // src/handlers/tokens.ts
+  function handleCreateVariableCollection(params) {
+    return __async(this, null, function* () {
+      const collection = figma.variables.createVariableCollection(params.name);
+      if (params.modes && params.modes.length > 0) {
+        const firstMode = collection.modes[0];
+        if (firstMode) {
+          collection.renameMode(firstMode.modeId, params.modes[0]);
+        }
+        for (let i = 1; i < params.modes.length; i++) {
+          collection.addMode(params.modes[i]);
+        }
+      }
+      return {
+        id: collection.id,
+        name: collection.name,
+        defaultModeId: collection.defaultModeId,
+        modes: collection.modes.map((m) => ({ modeId: m.modeId, name: m.name }))
+      };
+    });
+  }
+  function parseVariableValue(resolvedType, raw) {
+    if (resolvedType === "COLOR") {
+      if (typeof raw === "string") {
+        const { rgb, opacity } = hexToFigmaColor(raw);
+        return { r: rgb.r, g: rgb.g, b: rgb.b, a: opacity };
+      }
+      return raw;
+    }
+    if (resolvedType === "FLOAT") {
+      return typeof raw === "number" ? raw : Number(raw);
+    }
+    if (resolvedType === "BOOLEAN") {
+      return typeof raw === "boolean" ? raw : raw === "true";
+    }
+    return String(raw);
+  }
+  function handleCreateVariable(params) {
+    return __async(this, null, function* () {
+      const collection = yield figma.variables.getVariableCollectionByIdAsync(params.collectionId);
+      if (!collection) {
+        throw new Error(`Variable collection '${params.collectionId}' not found`);
+      }
+      const variable = figma.variables.createVariable(params.name, collection, params.resolvedType);
+      if (params.valuesByMode) {
+        const modeByName = new Map(collection.modes.map((m) => [m.name.toLowerCase(), m.modeId]));
+        for (const [modeKey, val] of Object.entries(params.valuesByMode)) {
+          const modeId = collection.modes.some((m) => m.modeId === modeKey) ? modeKey : modeByName.get(modeKey.toLowerCase());
+          if (!modeId) {
+            throw new Error(
+              `Mode '${modeKey}' not found in collection '${collection.name}'. Available modes: ${collection.modes.map((m) => `${m.name} (${m.modeId})`).join(", ")}`
+            );
+          }
+          variable.setValueForMode(modeId, parseVariableValue(params.resolvedType, val));
+        }
+      }
+      return {
+        id: variable.id,
+        name: variable.name,
+        resolvedType: variable.resolvedType,
+        collectionId: variable.variableCollectionId,
+        valuesByMode: variable.valuesByMode
+      };
+    });
+  }
+  function handleBindVariable(params) {
+    return __async(this, null, function* () {
+      const node = yield figma.getNodeByIdAsync(params.nodeId);
+      if (!node) {
+        throw new Error(`Node '${params.nodeId}' not found`);
+      }
+      const variable = yield figma.variables.getVariableByIdAsync(params.variableId);
+      if (!variable) {
+        throw new Error(`Variable '${params.variableId}' not found`);
+      }
+      if (params.field === "fills" || params.field === "strokes") {
+        if (!(params.field in node)) {
+          throw new Error(`Node '${params.nodeId}' does not support '${params.field}'`);
+        }
+        const existing = Array.isArray(node[params.field]) ? node[params.field].slice() : [];
+        const basePaint = existing[0] && existing[0].type === "SOLID" ? existing[0] : { type: "SOLID", color: { r: 0, g: 0, b: 0 } };
+        const boundPaint = figma.variables.setBoundVariableForPaint(basePaint, "color", variable);
+        node[params.field] = [boundPaint, ...existing.slice(1)];
+      } else {
+        if (typeof node.setBoundVariable !== "function") {
+          throw new Error(`Node '${params.nodeId}' does not support bound variables`);
+        }
+        node.setBoundVariable(params.field, variable);
+      }
+      return {
+        nodeId: node.id,
+        variableId: variable.id,
+        field: params.field,
+        bound: true
+      };
+    });
+  }
+  function handleGetVariables() {
+    return __async(this, null, function* () {
+      const collections = yield figma.variables.getLocalVariableCollectionsAsync();
+      const variables = yield figma.variables.getLocalVariablesAsync();
+      return {
+        collections: collections.map((c) => ({
+          id: c.id,
+          name: c.name,
+          defaultModeId: c.defaultModeId,
+          modes: c.modes.map((m) => ({ modeId: m.modeId, name: m.name })),
+          variableIds: c.variableIds
+        })),
+        variables: variables.map((v) => ({
+          id: v.id,
+          name: v.name,
+          resolvedType: v.resolvedType,
+          collectionId: v.variableCollectionId,
+          valuesByMode: v.valuesByMode
+        }))
+      };
+    });
+  }
+  function handleSetExplicitVariableMode(params) {
+    return __async(this, null, function* () {
+      const node = yield figma.getNodeByIdAsync(params.nodeId);
+      if (!node || !("setExplicitVariableModeForCollection" in node)) {
+        throw new Error(`Node '${params.nodeId}' not found or does not support explicit variable modes`);
+      }
+      const collection = yield figma.variables.getVariableCollectionByIdAsync(params.collectionId);
+      if (!collection) {
+        throw new Error(`Variable collection '${params.collectionId}' not found`);
+      }
+      const matched = collection.modes.find((m) => m.modeId === params.mode) || collection.modes.find((m) => m.name.toLowerCase() === params.mode.toLowerCase());
+      if (!matched) {
+        throw new Error(
+          `Mode '${params.mode}' not found in collection '${collection.name}'. Available modes: ${collection.modes.map((m) => `${m.name} (${m.modeId})`).join(", ")}`
+        );
+      }
+      node.setExplicitVariableModeForCollection(collection, matched.modeId);
+      return {
+        nodeId: node.id,
+        collectionId: collection.id,
+        collectionName: collection.name,
+        modeId: matched.modeId,
+        modeName: matched.name
+      };
+    });
+  }
+
+  // src/handlers/mediaAndExport.ts
+  function handleSetImageFill(params) {
+    return __async(this, null, function* () {
+      const node = yield figma.getNodeByIdAsync(params.nodeId);
+      if (!node) {
+        throw new Error(`Node '${params.nodeId}' not found`);
+      }
+      if (!("fills" in node)) {
+        throw new Error(`Node '${params.nodeId}' (${node.type}) does not support fills`);
+      }
+      let image;
+      if (params.imageData) {
+        const base64 = params.imageData.includes(",") ? params.imageData.split(",")[1] : params.imageData;
+        const bytes = figma.base64Decode(base64.trim());
+        image = figma.createImage(bytes);
+      } else if (params.url) {
+        image = yield figma.createImageAsync(params.url);
+      } else {
+        throw new Error("Either 'url' or 'imageData' is required");
+      }
+      const scaleMode = params.scaleMode || "FILL";
+      const imagePaint = {
+        type: "IMAGE",
+        imageHash: image.hash,
+        scaleMode
+      };
+      node.fills = [imagePaint];
+      return {
+        nodeId: node.id,
+        imageHash: image.hash,
+        scaleMode
+      };
+    });
+  }
+  function rgbToHex(color, opacity = 1) {
+    const toHex = (v) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, "0");
+    const hex = `#${toHex(color.r)}${toHex(color.g)}${toHex(color.b)}`;
+    if (opacity < 0.99) {
+      return `${hex}${toHex(opacity)}`;
+    }
+    return hex;
+  }
+  function getSolidHex(paints) {
+    var _a;
+    if (!Array.isArray(paints)) return null;
+    const solid = paints.find((p) => p.type === "SOLID" && p.visible !== false);
+    if (!solid) return null;
+    return rgbToHex(solid.color, (_a = solid.opacity) != null ? _a : 1);
+  }
+  function nodeToJsx(node, indent, useCssVariables, counter) {
+    counter.count++;
+    const pad = "  ".repeat(indent);
+    const classes = [];
+    if ("layoutMode" in node && node.layoutMode !== "NONE") {
+      classes.push("flex");
+      classes.push(node.layoutMode === "HORIZONTAL" ? "flex-row" : "flex-col");
+      if (node.itemSpacing > 0) classes.push(`gap-[${Math.round(node.itemSpacing)}px]`);
+      if (node.primaryAxisAlignItems === "CENTER") classes.push("justify-center");
+      else if (node.primaryAxisAlignItems === "MAX") classes.push("justify-end");
+      else if (node.primaryAxisAlignItems === "SPACE_BETWEEN") classes.push("justify-between");
+      if (node.counterAxisAlignItems === "CENTER") classes.push("items-center");
+      else if (node.counterAxisAlignItems === "MAX") classes.push("items-end");
+      const pt = Math.round(node.paddingTop);
+      const pr = Math.round(node.paddingRight);
+      const pb = Math.round(node.paddingBottom);
+      const pl = Math.round(node.paddingLeft);
+      if (pt === pr && pr === pb && pb === pl && pt > 0) {
+        classes.push(`p-[${pt}px]`);
+      } else {
+        if (pt > 0) classes.push(`pt-[${pt}px]`);
+        if (pr > 0) classes.push(`pr-[${pr}px]`);
+        if (pb > 0) classes.push(`pb-[${pb}px]`);
+        if (pl > 0) classes.push(`pl-[${pl}px]`);
+      }
+    }
+    if ("width" in node && "height" in node && node.type !== "TEXT") {
+      classes.push(`w-[${Math.round(node.width)}px]`, `h-[${Math.round(node.height)}px]`);
+    }
+    if ("cornerRadius" in node && typeof node.cornerRadius === "number" && node.cornerRadius > 0) {
+      classes.push(`rounded-[${Math.round(node.cornerRadius)}px]`);
+    }
+    if ("opacity" in node && typeof node.opacity === "number" && node.opacity < 0.99) {
+      classes.push(`opacity-${Math.round(node.opacity * 100)}`);
+    }
+    if (node.type === "TEXT") {
+      const textColor = getSolidHex(node.fills);
+      if (textColor) {
+        classes.push(useCssVariables ? `text-[var(--color-text,${textColor})]` : `text-[${textColor}]`);
+      }
+      if (typeof node.fontSize === "number") {
+        classes.push(`text-[${Math.round(node.fontSize)}px]`);
+      }
+      if (node.fontName !== figma.mixed) {
+        const style = node.fontName.style.toLowerCase();
+        if (style.includes("bold")) classes.push("font-bold");
+        else if (style.includes("semibold")) classes.push("font-semibold");
+        else if (style.includes("medium")) classes.push("font-medium");
+      }
+      const escaped = node.characters.replace(/[{}<>]/g, (ch) => `{"${ch}"}`);
+      return `${pad}<span className="${classes.join(" ")}">${escaped}</span>`;
+    }
+    if ("fills" in node) {
+      const bgHex = getSolidHex(node.fills);
+      if (bgHex) {
+        classes.push(useCssVariables ? `bg-[var(--color-bg,${bgHex})]` : `bg-[${bgHex}]`);
+      }
+    }
+    if ("strokes" in node && Array.isArray(node.strokes) && node.strokes.length > 0) {
+      const strokeHex = getSolidHex(node.strokes);
+      const weight = "strokeWeight" in node && typeof node.strokeWeight === "number" ? Math.round(node.strokeWeight) : 1;
+      if (strokeHex && weight > 0) {
+        classes.push(`border-[${weight}px]`, `border-[${strokeHex}]`);
+      }
+    }
+    const classAttr = classes.length > 0 ? ` className="${classes.join(" ")}"` : "";
+    if ("children" in node && node.children.length > 0) {
+      const childrenJsx = node.children.filter((c) => c.visible).map((c) => nodeToJsx(c, indent + 1, useCssVariables, counter)).join("\n");
+      return `${pad}<div${classAttr}>
+${childrenJsx}
+${pad}</div>`;
+    }
+    return `${pad}<div${classAttr} />`;
+  }
+  function handleExportTailwindReact(params) {
+    return __async(this, null, function* () {
+      var _a;
+      let root;
+      if (params.nodeId) {
+        const found = yield figma.getNodeByIdAsync(params.nodeId);
+        if (!found || found.type === "DOCUMENT" || found.type === "PAGE") {
+          throw new Error(`Scene node '${params.nodeId}' not found`);
+        }
+        root = found;
+      } else {
+        root = figma.currentPage.selection[0];
+        if (!root) {
+          throw new Error("Provide 'nodeId' or select a node on the canvas to export");
+        }
+      }
+      const safeName = (params.componentName || root.name || "ExportedComponent").replace(/[^a-zA-Z0-9]+/g, " ").trim().split(/\s+/).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join("") || "ExportedComponent";
+      const counter = { count: 0 };
+      const jsx = nodeToJsx(root, 2, (_a = params.useCssVariables) != null ? _a : false, counter);
+      const code = `import React from "react";
+
+export function ${safeName}() {
+  return (
+${jsx}
+  );
+}
+`;
+      return {
+        componentName: safeName,
+        sourceNodeId: root.id,
+        nodeCount: counter.count,
+        code
+      };
+    });
+  }
+  var checkpoints = /* @__PURE__ */ new Map();
+  function handleCreateCheckpoint(params) {
+    return __async(this, null, function* () {
+      const targets = [];
+      if (params.nodeIds && params.nodeIds.length > 0) {
+        for (const id of params.nodeIds) {
+          const n = yield figma.getNodeByIdAsync(id);
+          if (n && n.type !== "DOCUMENT" && n.type !== "PAGE") {
+            targets.push(n);
+          }
+        }
+      } else if (figma.currentPage.selection.length > 0) {
+        targets.push(...figma.currentPage.selection);
+      } else {
+        targets.push(...figma.currentPage.children);
+      }
+      const snapshots = targets.map((node) => {
+        const snap = {
+          id: node.id,
+          name: node.name,
+          visible: node.visible
+        };
+        if ("x" in node) snap.x = node.x;
+        if ("y" in node) snap.y = node.y;
+        if ("width" in node) snap.width = node.width;
+        if ("height" in node) snap.height = node.height;
+        if ("opacity" in node) snap.opacity = node.opacity;
+        if ("fills" in node && Array.isArray(node.fills)) snap.fills = JSON.parse(JSON.stringify(node.fills));
+        if ("strokes" in node && Array.isArray(node.strokes)) snap.strokes = JSON.parse(JSON.stringify(node.strokes));
+        if ("strokeWeight" in node && typeof node.strokeWeight === "number") snap.strokeWeight = node.strokeWeight;
+        if ("cornerRadius" in node && typeof node.cornerRadius === "number") snap.cornerRadius = node.cornerRadius;
+        if (node.type === "TEXT") {
+          snap.characters = node.characters;
+          if (node.fontName !== figma.mixed) snap.fontName = node.fontName;
+        }
+        if ("layoutMode" in node) {
+          snap.layoutMode = node.layoutMode;
+          snap.itemSpacing = node.itemSpacing;
+          snap.paddingTop = node.paddingTop;
+          snap.paddingRight = node.paddingRight;
+          snap.paddingBottom = node.paddingBottom;
+          snap.paddingLeft = node.paddingLeft;
+        }
+        return snap;
+      });
+      const checkpointId = `ckpt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const label = params.label || `Checkpoint (${snapshots.length} nodes)`;
+      checkpoints.set(checkpointId, { label, createdAt: Date.now(), nodes: snapshots });
+      return {
+        checkpointId,
+        label,
+        nodeCount: snapshots.length
+      };
+    });
+  }
+  function handleRestoreCheckpoint(params) {
+    return __async(this, null, function* () {
+      const entry = checkpoints.get(params.checkpointId);
+      if (!entry) {
+        throw new Error(`Checkpoint '${params.checkpointId}' not found`);
+      }
+      let restoredCount = 0;
+      const missingNodeIds = [];
+      for (const snap of entry.nodes) {
+        const node = yield figma.getNodeByIdAsync(snap.id);
+        if (!node || node.type === "DOCUMENT" || node.type === "PAGE") {
+          missingNodeIds.push(snap.id);
+          continue;
+        }
+        const scene = node;
+        scene.name = snap.name;
+        scene.visible = snap.visible;
+        if (snap.x !== void 0 && "x" in scene) scene.x = snap.x;
+        if (snap.y !== void 0 && "y" in scene) scene.y = snap.y;
+        if (snap.width !== void 0 && snap.height !== void 0 && "resize" in scene) {
+          try {
+            scene.resize(snap.width, snap.height);
+          } catch (e) {
+          }
+        }
+        if (snap.opacity !== void 0 && "opacity" in scene) scene.opacity = snap.opacity;
+        if (snap.fills !== void 0 && "fills" in scene) scene.fills = snap.fills;
+        if (snap.strokes !== void 0 && "strokes" in scene) scene.strokes = snap.strokes;
+        if (snap.strokeWeight !== void 0 && "strokeWeight" in scene) scene.strokeWeight = snap.strokeWeight;
+        if (snap.cornerRadius !== void 0 && "cornerRadius" in scene) scene.cornerRadius = snap.cornerRadius;
+        if (scene.type === "TEXT" && snap.characters !== void 0) {
+          if (snap.fontName) {
+            yield ensureFontLoaded(snap.fontName.family, snap.fontName.style);
+          } else {
+            yield ensureFontLoaded("Inter", "Regular");
+          }
+          scene.characters = snap.characters;
+        }
+        if ("layoutMode" in scene && snap.layoutMode !== void 0) {
+          scene.layoutMode = snap.layoutMode;
+          if (snap.itemSpacing !== void 0) scene.itemSpacing = snap.itemSpacing;
+          if (snap.paddingTop !== void 0) scene.paddingTop = snap.paddingTop;
+          if (snap.paddingRight !== void 0) scene.paddingRight = snap.paddingRight;
+          if (snap.paddingBottom !== void 0) scene.paddingBottom = snap.paddingBottom;
+          if (snap.paddingLeft !== void 0) scene.paddingLeft = snap.paddingLeft;
+        }
+        restoredCount++;
+      }
+      return {
+        checkpointId: params.checkpointId,
+        label: entry.label,
+        restoredCount,
+        missingNodeIds
+      };
+    });
+  }
+
   // src/code.ts
   figma.showUI(__html__, { width: 300, height: 280, themeColors: true });
   function sendHandshake() {
@@ -2545,7 +3204,8 @@
       type: "plugin_handshake",
       payload: {
         fileName: figma.root.name,
-        currentPage: figma.currentPage.name
+        currentPage: figma.currentPage.name,
+        editorType: figma.editorType
       }
     });
   }
@@ -2571,13 +3231,37 @@
           break;
         }
         case "get_document_info": {
+          const topLevelNodes = figma.currentPage.children.map((node) => ({
+            id: node.id,
+            name: node.name,
+            type: node.type,
+            x: "x" in node ? Math.round(node.x) : 0,
+            y: "y" in node ? Math.round(node.y) : 0,
+            width: "width" in node ? Math.round(node.width) : 0,
+            height: "height" in node ? Math.round(node.height) : 0
+          }));
+          const maxRight = topLevelNodes.reduce(
+            (max, n) => Math.max(max, n.x + n.width),
+            0
+          );
           result = {
             documentId: figma.fileKey || "local",
             documentName: figma.root.name,
+            editorType: figma.editorType,
             currentPage: {
               id: figma.currentPage.id,
               name: figma.currentPage.name
             },
+            viewport: {
+              center: figma.viewport.center,
+              bounds: figma.viewport.bounds,
+              zoom: figma.viewport.zoom
+            },
+            suggestedNextPosition: {
+              x: topLevelNodes.length > 0 ? maxRight + 80 : 0,
+              y: 0
+            },
+            children: topLevelNodes,
             pages: figma.root.children.map((page) => ({
               id: page.id,
               name: page.name
@@ -2586,7 +3270,11 @@
             selection: figma.currentPage.selection.map((node) => ({
               id: node.id,
               name: node.name,
-              type: node.type
+              type: node.type,
+              x: "x" in node ? Math.round(node.x) : 0,
+              y: "y" in node ? Math.round(node.y) : 0,
+              width: "width" in node ? Math.round(node.width) : 0,
+              height: "height" in node ? Math.round(node.height) : 0
             }))
           };
           break;
@@ -2739,6 +3427,68 @@
         }
         case "lint_ux_microcopy": {
           result = yield handleLintUXMicrocopy(params);
+          break;
+        }
+        // FigJam Native Tools
+        case "create_sticky_note": {
+          result = yield handleCreateStickyNote(params);
+          break;
+        }
+        case "create_connector": {
+          result = yield handleCreateConnector(params);
+          break;
+        }
+        case "create_shape_with_text": {
+          result = yield handleCreateShapeWithText(params);
+          break;
+        }
+        // Figma Slides Native Tools
+        case "create_slide": {
+          result = yield handleCreateSlide(params);
+          break;
+        }
+        case "get_slide_grid": {
+          result = yield handleGetSlideGrid();
+          break;
+        }
+        // Variables & Token Authoring
+        case "create_variable_collection": {
+          result = yield handleCreateVariableCollection(params);
+          break;
+        }
+        case "create_variable": {
+          result = yield handleCreateVariable(params);
+          break;
+        }
+        case "bind_variable": {
+          result = yield handleBindVariable(params);
+          break;
+        }
+        case "get_variables": {
+          result = yield handleGetVariables();
+          break;
+        }
+        case "set_explicit_variable_mode": {
+          result = yield handleSetExplicitVariableMode(params);
+          break;
+        }
+        // Real Image & Media Fills
+        case "set_image_fill": {
+          result = yield handleSetImageFill(params);
+          break;
+        }
+        // Design-to-Code Export
+        case "export_tailwind_react": {
+          result = yield handleExportTailwindReact(params);
+          break;
+        }
+        // Undo / Checkpoints
+        case "create_checkpoint": {
+          result = yield handleCreateCheckpoint(params);
+          break;
+        }
+        case "restore_checkpoint": {
+          result = yield handleRestoreCheckpoint(params);
           break;
         }
         default:

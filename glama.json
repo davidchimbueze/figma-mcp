@@ -3,7 +3,7 @@
   "name": "figma-mcp",
   "description": "Autonomous UI/UX design, interactive prototyping, and 5-state generation directly inside live Figma Desktop via a real-time companion plugin.",
   "maintainers": [
-    "ChimbuezeDavid"
+    "davidchimbueze"
   ],
   "status": "stable",
   "keywords": [

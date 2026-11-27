@@ -2,10 +2,12 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import { bridge } from "./bridge.js";
 import { logger } from "./logger.js";
@@ -14,16 +16,36 @@ import { restClient } from "./rest-client.js";
 // Initialize the Figma MCP server
 const server = new McpServer({
   name: "figma-mcp",
-  version: "1.0.0",
+  version: "1.1.0",
 });
 
 // Tool: Check bridge status
 server.tool(
   "get_figma_status",
-  "Check whether the Figma Desktop companion plugin is connected and get active document metadata",
+  "Check whether the Figma Desktop companion plugin is connected, bridge mode (hub/spoke), and all open Figma tabs",
   {},
   async () => {
     const status = bridge.getStatus();
+    return {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify(status, null, 2),
+        },
+      ],
+    };
+  }
+);
+
+// Tool: Switch active Figma file when multiple tabs are connected
+server.tool(
+  "select_figma_file",
+  "Switch the active target Figma document when multiple Figma tabs are connected to the bridge",
+  {
+    clientId: z.string().describe("The clientId of the connected Figma tab from get_figma_status"),
+  },
+  async ({ clientId }) => {
+    const status = await bridge.selectActiveClient(clientId);
     return {
       content: [
         {
@@ -446,33 +468,54 @@ server.tool(
   }
 );
 
-// Tool: Export Node Image
+// Tool: Export Node Image (returns real MCP image content block for visual inspection)
 server.tool(
   "export_node_image",
-  "Render a PNG snapshot of a frame or component and return as base64 data URI for visual feedback",
+  "Render a PNG screenshot of a frame, component, selection, or current page and return the image for visual inspection",
   {
-    nodeId: z.string().describe("Node ID to export"),
+    nodeId: z.string().optional().describe("Node ID to export (defaults to first selected node, or current page)"),
     scale: z.number().optional().describe("Export scale (defaults to 2 for sharp Retina display)"),
   },
   async (params) => {
-    const result = await bridge.sendCommand("export_node_image", params);
-    return {
-      content: [
-        {
-          type: "text",
-          text: JSON.stringify(
-            {
-              nodeId: result.nodeId,
-              name: result.name,
-              format: result.format,
-              imagePreview: result.base64Data ? `${result.base64Data.slice(0, 80)}...` : undefined,
-            },
-            null,
-            2
-          ),
-        },
-      ],
-    };
+    const result = await bridge.sendCommand<{
+      nodeId: string;
+      name: string;
+      format: string;
+      base64?: string;
+      base64Data?: string;
+    }>("export_node_image", params);
+
+    const rawBase64 =
+      result.base64 ||
+      (result.base64Data ? result.base64Data.replace(/^data:image\/\w+;base64,/, "") : "");
+
+    const content: Array<
+      | { type: "text"; text: string }
+      | { type: "image"; data: string; mimeType: string }
+    > = [
+      {
+        type: "text",
+        text: JSON.stringify(
+          {
+            nodeId: result.nodeId,
+            name: result.name,
+            format: result.format,
+          },
+          null,
+          2
+        ),
+      },
+    ];
+
+    if (rawBase64) {
+      content.push({
+        type: "image",
+        data: rawBase64,
+        mimeType: "image/png",
+      });
+    }
+
+    return { content };
   }
 );
 
@@ -1636,6 +1679,291 @@ Execute the UX Excellence Protocol:
   }
 );
 
+const textResult = (data: unknown) => ({
+  content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
+});
+
+// ========================================================================
+// FigJam Native Tools
+// ========================================================================
+
+server.tool(
+  "create_sticky_note",
+  "Create a native FigJam sticky note with text, author visibility, color, and position (requires FigJam file)",
+  {
+    text: z.string().describe("Text content of the sticky note"),
+    authorVisible: z.boolean().optional().describe("Show or hide the author attribution"),
+    isWideWidth: z.boolean().optional().describe("Use wide rectangular sticky note instead of square"),
+    color: z.string().optional().describe("Hex background color, e.g. '#FEF08A'"),
+    x: z.number().optional().describe("X coordinate on canvas"),
+    y: z.number().optional().describe("Y coordinate on canvas"),
+  },
+  async (params) => textResult(await bridge.sendCommand("create_sticky_note", params))
+);
+
+server.tool(
+  "create_connector",
+  "Create a native FigJam connector between two nodes or coordinates with magnet sides, line style, and arrow/ERD caps",
+  {
+    startNodeId: z.string().optional().describe("Starting node ID to attach to"),
+    endNodeId: z.string().optional().describe("Ending node ID to attach to"),
+    startMagnet: z
+      .enum(["NONE", "AUTO", "TOP", "LEFT", "BOTTOM", "RIGHT", "CENTER"])
+      .optional()
+      .describe("Magnet side on start node (defaults to 'AUTO')"),
+    endMagnet: z
+      .enum(["NONE", "AUTO", "TOP", "LEFT", "BOTTOM", "RIGHT", "CENTER"])
+      .optional()
+      .describe("Magnet side on end node (defaults to 'AUTO')"),
+    startPosition: z
+      .object({ x: z.number(), y: z.number() })
+      .optional()
+      .describe("Explicit start coordinates if startNodeId is omitted"),
+    endPosition: z
+      .object({ x: z.number(), y: z.number() })
+      .optional()
+      .describe("Explicit end coordinates if endNodeId is omitted"),
+    lineType: z
+      .enum(["ELBOWED", "STRAIGHT", "CURVED"])
+      .optional()
+      .describe("Connector routing style"),
+    startStrokeCap: z
+      .enum([
+        "NONE",
+        "ARROW_EQUILATERAL",
+        "ARROW_LINES",
+        "TRIANGLE_FILLED",
+        "DIAMOND_FILLED",
+        "CIRCLE_FILLED",
+        "ERD_ZERO_OR_ONE",
+        "ERD_EXACTLY_ONE",
+        "ERD_ZERO_OR_MORE",
+        "ERD_ONE_OR_MORE",
+      ])
+      .optional()
+      .describe("Start endpoint cap style"),
+    endStrokeCap: z
+      .enum([
+        "NONE",
+        "ARROW_EQUILATERAL",
+        "ARROW_LINES",
+        "TRIANGLE_FILLED",
+        "DIAMOND_FILLED",
+        "CIRCLE_FILLED",
+        "ERD_ZERO_OR_ONE",
+        "ERD_EXACTLY_ONE",
+        "ERD_ZERO_OR_MORE",
+        "ERD_ONE_OR_MORE",
+      ])
+      .optional()
+      .describe("End endpoint cap style"),
+    strokeColor: z.string().optional().describe("Hex stroke color"),
+    strokeWeight: z.number().optional().describe("Stroke weight in pixels"),
+    dashPattern: z.array(z.number()).optional().describe("Dash pattern, e.g. [8, 8] for dashed"),
+    text: z.string().optional().describe("Optional label on the connector"),
+  },
+  async (params) => textResult(await bridge.sendCommand("create_connector", params))
+);
+
+server.tool(
+  "create_shape_with_text",
+  "Create a native FigJam diagram shape with text (flowchart nodes, diamonds, cylinders, rounded rectangles, etc.)",
+  {
+    shapeType: z
+      .enum([
+        "SQUARE",
+        "ELLIPSE",
+        "ROUNDED_RECTANGLE",
+        "DIAMOND",
+        "TRIANGLE_UP",
+        "TRIANGLE_DOWN",
+        "PARALLELOGRAM_RIGHT",
+        "PARALLELOGRAM_LEFT",
+        "ENG_DATABASE",
+        "ENG_QUEUE",
+        "ENG_FILE",
+        "ENG_FOLDER",
+        "TRAPEZOID",
+        "PREDEFINED_PROCESS",
+        "SHIELD",
+        "DOCUMENT_SINGLE",
+        "DOCUMENT_MULTIPLE",
+        "MANUAL_INPUT",
+        "HEXAGON",
+        "CHEVRON",
+        "PENTAGON",
+        "OCTAGON",
+        "STAR",
+        "PLUS",
+        "ARROW_LEFT",
+        "ARROW_RIGHT",
+        "SUMMING_JUNCTION",
+      ])
+      .optional()
+      .describe("Diagram shape type (defaults to 'ROUNDED_RECTANGLE')"),
+    text: z.string().optional().describe("Label text inside the shape"),
+    fill: z.string().optional().describe("Hex fill color"),
+    strokeColor: z.string().optional().describe("Hex stroke color"),
+    strokeWeight: z.number().optional().describe("Stroke weight in pixels"),
+    width: z.number().optional().describe("Width in pixels"),
+    height: z.number().optional().describe("Height in pixels"),
+    x: z.number().optional().describe("X coordinate"),
+    y: z.number().optional().describe("Y coordinate"),
+  },
+  async (params) => textResult(await bridge.sendCommand("create_shape_with_text", params))
+);
+
+// ========================================================================
+// Figma Slides Native Tools
+// ========================================================================
+
+server.tool(
+  "create_slide",
+  "Create a native 16:9 slide in Figma Slides with optional title, subtitle, layout preset, and grid position",
+  {
+    row: z.number().int().min(0).optional().describe("Target row index in the slide grid"),
+    col: z.number().int().min(0).optional().describe("Target column index in the slide grid"),
+    name: z.string().optional().describe("Slide name"),
+    title: z.string().optional().describe("Optional slide title text"),
+    subtitle: z.string().optional().describe("Optional slide subtitle text"),
+    layout: z
+      .enum(["TITLE", "TITLE_AND_BODY", "BLANK"])
+      .optional()
+      .describe("Slide layout preset"),
+    fill: z.string().optional().describe("Hex background fill color"),
+    textColor: z.string().optional().describe("Hex color for title/subtitle text"),
+    isSkippedSlide: z.boolean().optional().describe("Whether to mark the slide as skipped"),
+  },
+  async (params) => textResult(await bridge.sendCommand("create_slide", params))
+);
+
+server.tool(
+  "get_slide_grid",
+  "Inspect the current Figma Slides deck structure, rows, columns, and slide ordering",
+  {},
+  async () => textResult(await bridge.sendCommand("get_slide_grid", {}))
+);
+
+// ========================================================================
+// Variables & Token Authoring
+// ========================================================================
+
+server.tool(
+  "create_variable_collection",
+  "Create a Figma variable collection with optional modes (e.g. ['Light', 'Dark'])",
+  {
+    name: z.string().describe("Collection name (e.g. 'Semantic Colors')"),
+    modes: z.array(z.string()).optional().describe("Optional mode names (e.g. ['Light', 'Dark'])"),
+  },
+  async (params) => textResult(await bridge.sendCommand("create_variable_collection", params))
+);
+
+server.tool(
+  "create_variable",
+  "Create a Figma variable (COLOR, FLOAT, STRING, BOOLEAN) inside a collection and optionally set mode values",
+  {
+    collectionId: z.string().describe("Target VariableCollection ID"),
+    name: z.string().describe("Variable name (e.g. 'bg/surface')"),
+    resolvedType: z.enum(["COLOR", "FLOAT", "STRING", "BOOLEAN"]).describe("Variable data type"),
+    valuesByMode: z
+      .record(z.union([z.string(), z.number(), z.boolean()]))
+      .optional()
+      .describe("Map of mode name or modeId to value (hex strings for COLOR)"),
+  },
+  async (params) => textResult(await bridge.sendCommand("create_variable", params))
+);
+
+server.tool(
+  "bind_variable",
+  "Bind a Figma variable to a node property (e.g. 'fills', 'strokes', 'cornerRadius', 'itemSpacing', 'opacity')",
+  {
+    nodeId: z.string().describe("Target node ID"),
+    variableId: z.string().describe("Variable ID to bind"),
+    field: z.string().describe("Property field to bind (e.g. 'fills', 'strokes', 'cornerRadius', 'itemSpacing')"),
+  },
+  async (params) => textResult(await bridge.sendCommand("bind_variable", params))
+);
+
+server.tool(
+  "get_variables",
+  "List all local Figma Variable Collections, their modes (e.g. Light/Dark), and variables",
+  {},
+  async () => textResult(await bridge.sendCommand("get_variables", {}))
+);
+
+server.tool(
+  "set_explicit_variable_mode",
+  "Switch a frame or node's explicit variable mode for a collection (e.g. switch a frame between 'Dark' and 'Light' mode)",
+  {
+    nodeId: z.string().describe("Target frame or node ID"),
+    collectionId: z.string().describe("VariableCollection ID"),
+    mode: z.string().describe("Mode name (e.g. 'Dark', 'Light') or modeId"),
+  },
+  async (params) => textResult(await bridge.sendCommand("set_explicit_variable_mode", params))
+);
+
+// ========================================================================
+// Real Image & Media Fills
+// ========================================================================
+
+server.tool(
+  "set_image_fill",
+  "Apply a real image fill to a Figma node from a URL, base64 data URI, or local file path",
+  {
+    nodeId: z.string().describe("Target node ID supporting fills"),
+    url: z.string().optional().describe("External image URL (domain must be allowed in manifest.json)"),
+    imageData: z.string().optional().describe("Base64 data URI or local image file path"),
+    scaleMode: z.enum(["FILL", "FIT", "CROP", "TILE"]).optional().describe("Image scale mode (defaults to 'FILL')"),
+  },
+  async (params) => {
+    const resolvedData = params.imageData ? resolveLocalImage(params.imageData) : undefined;
+    return textResult(
+      await bridge.sendCommand("set_image_fill", {
+        ...params,
+        imageData: resolvedData,
+      })
+    );
+  }
+);
+
+// ========================================================================
+// Design-to-Code Export
+// ========================================================================
+
+server.tool(
+  "export_tailwind_react",
+  "Convert a Figma node tree into a React component with Tailwind CSS utility classes and optional CSS variable fallbacks",
+  {
+    nodeId: z.string().optional().describe("Root node ID to export (defaults to first selected node)"),
+    componentName: z.string().optional().describe("Exported React component name"),
+    useCssVariables: z.boolean().optional().describe("Emit CSS variable fallbacks for colors"),
+  },
+  async (params) => textResult(await bridge.sendCommand("export_tailwind_react", params))
+);
+
+// ========================================================================
+// Undo / Checkpoints
+// ========================================================================
+
+server.tool(
+  "create_checkpoint",
+  "Snapshot node properties before destructive batch edits so they can be restored later",
+  {
+    nodeIds: z.array(z.string()).optional().describe("Specific node IDs to snapshot (defaults to selection or page)"),
+    label: z.string().optional().describe("Human-readable label for the checkpoint"),
+  },
+  async (params) => textResult(await bridge.sendCommand("create_checkpoint", params))
+);
+
+server.tool(
+  "restore_checkpoint",
+  "Restore node properties from a previously created checkpointId",
+  {
+    checkpointId: z.string().describe("Checkpoint ID returned by create_checkpoint"),
+  },
+  async (params) => textResult(await bridge.sendCommand("restore_checkpoint", params))
+);
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
@@ -1832,19 +2160,79 @@ async function main() {
   // Start WebSocket bridge server for Figma Desktop Plugin
   await bridge.start();
 
-  const isSSE = process.argv.includes("--transport=sse") || process.env.MCP_TRANSPORT === "sse";
+  const isHttpTransport =
+    process.argv.includes("--transport=sse") ||
+    process.argv.includes("--transport=http") ||
+    process.env.MCP_TRANSPORT === "sse" ||
+    process.env.MCP_TRANSPORT === "http";
 
-  if (isSSE) {
+  if (isHttpTransport) {
     const httpPort = parseInt(process.env.PORT || process.env.MCP_PORT || "3000", 10);
-    const transports = new Map<string, SSEServerTransport>();
+    const httpHost = process.env.MCP_HOST || "127.0.0.1";
+    const authToken = process.env.MCP_AUTH_TOKEN;
+    const sseTransports = new Map<string, SSEServerTransport>();
+    const streamableTransports = new Map<string, StreamableHTTPServerTransport>();
+
+    const readJsonBody = (req: http.IncomingMessage): Promise<unknown> =>
+      new Promise((resolve, reject) => {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        const maxBytes = 4 * 1024 * 1024;
+        req.on("data", (chunk: Buffer) => {
+          size += chunk.length;
+          if (size > maxBytes) {
+            reject(new Error("Request body too large"));
+            req.destroy();
+            return;
+          }
+          chunks.push(chunk);
+        });
+        req.on("end", () => {
+          const raw = Buffer.concat(chunks).toString("utf8").trim();
+          if (!raw) {
+            resolve(undefined);
+            return;
+          }
+          try {
+            resolve(JSON.parse(raw));
+          } catch (err) {
+            reject(err);
+          }
+        });
+        req.on("error", reject);
+      });
+
+    const isAuthorized = (req: http.IncomingMessage): boolean => {
+      if (!authToken) return true;
+      const header = req.headers.authorization || "";
+      const provided = header.startsWith("Bearer ") ? header.slice(7) : "";
+      const a = Buffer.from(provided);
+      const b = Buffer.from(authToken);
+      return a.length === b.length && timingSafeEqual(a, b);
+    };
 
     const httpServer = http.createServer(async (req, res) => {
       const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
 
-      // CORS headers for web/gateway clients
-      res.setHeader("Access-Control-Allow-Origin", "*");
-      res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-      res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Figma-Token");
+      // Scoped CORS headers (restrict to local/configured origin unless explicitly opened)
+      const requestOrigin = req.headers.origin;
+      const allowedOrigin = process.env.MCP_CORS_ORIGIN;
+      if (process.env.MCP_ALLOW_ALL_ORIGINS === "true") {
+        res.setHeader("Access-Control-Allow-Origin", "*");
+      } else if (allowedOrigin) {
+        res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
+      } else if (
+        requestOrigin &&
+        /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(requestOrigin)
+      ) {
+        res.setHeader("Access-Control-Allow-Origin", requestOrigin);
+      }
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+      res.setHeader(
+        "Access-Control-Allow-Headers",
+        "Content-Type, Authorization, X-Figma-Token, mcp-session-id"
+      );
+      res.setHeader("Access-Control-Expose-Headers", "mcp-session-id");
 
       if (req.method === "OPTIONS") {
         res.writeHead(204);
@@ -1852,7 +2240,7 @@ async function main() {
         return;
       }
 
-      // Health / Readiness Endpoint
+      // Health / Readiness Endpoint (unauthenticated for container probes)
       if (url.pathname === "/health" || url.pathname === "/healthz") {
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(
@@ -1861,22 +2249,114 @@ async function main() {
             uptime: process.uptime(),
             figmaBridge: bridge.getStatus(),
             restApiConfigured: restClient.isConfigured(),
-            activeSseSessions: transports.size,
+            activeSseSessions: sseTransports.size,
+            activeStreamableSessions: streamableTransports.size,
             timestamp: new Date().toISOString(),
           })
         );
         return;
       }
 
+      if (!isAuthorized(req)) {
+        res.writeHead(401, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "Unauthorized: valid Bearer token required" }));
+        return;
+      }
+
+      // Streamable HTTP Transport Endpoint (MCP 2025-03-26 spec)
+      if (url.pathname === "/mcp") {
+        const sessionIdHeader = req.headers["mcp-session-id"];
+        const sessionId = typeof sessionIdHeader === "string" ? sessionIdHeader : undefined;
+
+        if (req.method === "POST") {
+          let parsedBody: any;
+          try {
+            parsedBody = await readJsonBody(req);
+          } catch {
+            res.writeHead(400, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({
+                jsonrpc: "2.0",
+                error: { code: -32700, message: "Parse error: invalid JSON body" },
+                id: null,
+              })
+            );
+            return;
+          }
+
+          if (sessionId && streamableTransports.has(sessionId)) {
+            const transport = streamableTransports.get(sessionId)!;
+            await transport.handleRequest(req, res, parsedBody);
+            return;
+          }
+
+          const isInitRequest =
+            (parsedBody && !Array.isArray(parsedBody) && parsedBody.method === "initialize") ||
+            (Array.isArray(parsedBody) && parsedBody.some((m: any) => m?.method === "initialize"));
+
+          if (!sessionId && isInitRequest) {
+            const transport = new StreamableHTTPServerTransport({
+              sessionIdGenerator: () => randomUUID(),
+              onsessioninitialized: (sid) => {
+                streamableTransports.set(sid, transport);
+                logger.info({ sessionId: sid }, "Initialized Streamable HTTP MCP session");
+              },
+            });
+
+            transport.onclose = () => {
+              if (transport.sessionId) {
+                streamableTransports.delete(transport.sessionId);
+                logger.info({ sessionId: transport.sessionId }, "Streamable HTTP MCP session closed");
+              }
+            };
+
+            await server.connect(transport);
+            await transport.handleRequest(req, res, parsedBody);
+            return;
+          }
+
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              error: { code: -32000, message: "Bad Request: No valid mcp-session-id provided" },
+              id: null,
+            })
+          );
+          return;
+        }
+
+        if (req.method === "GET" || req.method === "DELETE") {
+          if (!sessionId || !streamableTransports.has(sessionId)) {
+            res.writeHead(400, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({
+                jsonrpc: "2.0",
+                error: { code: -32000, message: "Bad Request: Invalid or missing mcp-session-id" },
+                id: null,
+              })
+            );
+            return;
+          }
+          const transport = streamableTransports.get(sessionId)!;
+          await transport.handleRequest(req, res);
+          return;
+        }
+
+        res.writeHead(405, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "Method Not Allowed" }));
+        return;
+      }
+
       // SSE Stream Endpoint
       if (url.pathname === "/sse" && req.method === "GET") {
         const transport = new SSEServerTransport("/messages", res);
-        transports.set(transport.sessionId, transport);
+        sseTransports.set(transport.sessionId, transport);
         logger.info({ sessionId: transport.sessionId }, "Established remote SSE client connection");
 
         transport.onclose = () => {
           logger.info({ sessionId: transport.sessionId }, "SSE client disconnected");
-          transports.delete(transport.sessionId);
+          sseTransports.delete(transport.sessionId);
         };
 
         await server.connect(transport);
@@ -1886,7 +2366,7 @@ async function main() {
       // POST Messages Endpoint
       if (url.pathname === "/messages" && req.method === "POST") {
         const sessionId = url.searchParams.get("sessionId");
-        const transport = sessionId ? transports.get(sessionId) : undefined;
+        const transport = sessionId ? sseTransports.get(sessionId) : undefined;
         if (!transport) {
           res.writeHead(404, { "Content-Type": "text/plain" });
           res.end(`Session '${sessionId}' not found.`);
@@ -1897,11 +2377,16 @@ async function main() {
       }
 
       res.writeHead(404, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "Not Found", endpoints: ["/health", "/sse", "/messages"] }));
+      res.end(
+        JSON.stringify({
+          error: "Not Found",
+          endpoints: ["/health", "/mcp", "/sse", "/messages"],
+        })
+      );
     });
 
-    httpServer.listen(httpPort, () => {
-      logger.info({ port: httpPort }, "Figma MCP Server listening on Streamable HTTP / SSE transport");
+    httpServer.listen(httpPort, httpHost, () => {
+      logger.info({ port: httpPort, host: httpHost }, "Figma MCP Server listening on Streamable HTTP (/mcp) & SSE (/sse)");
     });
   } else {
     // Default STDIO Transport (for Cursor, Claude Desktop, Antigravity IDE)
@@ -1910,6 +2395,13 @@ async function main() {
     logger.info("Figma MCP Server initialized on STDIO transport");
   }
 }
+
+const shutdown = async () => {
+  await bridge.stop();
+  process.exit(0);
+};
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);
 
 main().catch((error) => {
   logger.fatal({ err: error }, "Fatal error starting Figma MCP Server");

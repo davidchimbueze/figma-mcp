@@ -49,9 +49,12 @@ const standaloneManifest = {
   ui: "ui.html",
   editorType: ["figma", "figjam", "slides"],
   networkAccess: {
-    allowedDomains: ["*"],
-    devAllowedDomains: ["http://localhost:3055"],
-    reasoning: "Connects to the local Figma MCP Server WebSocket bridge to receive design and prototyping instructions.",
+    allowedDomains: ["none"],
+    devAllowedDomains: [
+      "http://localhost:3055",
+      "ws://localhost:3055",
+    ],
+    reasoning: "Connects exclusively to the local Figma MCP Server WebSocket bridge on loopback port 3055.",
   },
 };
 

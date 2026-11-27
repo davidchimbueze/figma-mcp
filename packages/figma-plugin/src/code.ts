@@ -41,6 +41,25 @@ import {
   handleGenerateInteractiveVariants,
   handleLintUXMicrocopy,
 } from "./handlers/ux";
+import {
+  handleCreateStickyNote,
+  handleCreateConnector,
+  handleCreateShapeWithText,
+} from "./handlers/figjam";
+import { handleCreateSlide, handleGetSlideGrid } from "./handlers/slides";
+import {
+  handleCreateVariableCollection,
+  handleCreateVariable,
+  handleBindVariable,
+  handleGetVariables,
+  handleSetExplicitVariableMode,
+} from "./handlers/tokens";
+import {
+  handleSetImageFill,
+  handleExportTailwindReact,
+  handleCreateCheckpoint,
+  handleRestoreCheckpoint,
+} from "./handlers/mediaAndExport";
 
 figma.showUI(__html__, { width: 300, height: 280, themeColors: true });
 
@@ -50,6 +69,7 @@ function sendHandshake() {
     payload: {
       fileName: figma.root.name,
       currentPage: figma.currentPage.name,
+      editorType: figma.editorType,
     },
   });
 }
@@ -90,13 +110,37 @@ figma.ui.onmessage = async (msg: {
       }
 
       case "get_document_info": {
+        const topLevelNodes = figma.currentPage.children.map((node) => ({
+          id: node.id,
+          name: node.name,
+          type: node.type,
+          x: "x" in node ? Math.round(node.x) : 0,
+          y: "y" in node ? Math.round(node.y) : 0,
+          width: "width" in node ? Math.round(node.width) : 0,
+          height: "height" in node ? Math.round(node.height) : 0,
+        }));
+        const maxRight = topLevelNodes.reduce(
+          (max, n) => Math.max(max, n.x + n.width),
+          0
+        );
         result = {
           documentId: figma.fileKey || "local",
           documentName: figma.root.name,
+          editorType: figma.editorType,
           currentPage: {
             id: figma.currentPage.id,
             name: figma.currentPage.name,
           },
+          viewport: {
+            center: figma.viewport.center,
+            bounds: figma.viewport.bounds,
+            zoom: figma.viewport.zoom,
+          },
+          suggestedNextPosition: {
+            x: topLevelNodes.length > 0 ? maxRight + 80 : 0,
+            y: 0,
+          },
+          children: topLevelNodes,
           pages: figma.root.children.map((page) => ({
             id: page.id,
             name: page.name,
@@ -106,6 +150,10 @@ figma.ui.onmessage = async (msg: {
             id: node.id,
             name: node.name,
             type: node.type,
+            x: "x" in node ? Math.round(node.x) : 0,
+            y: "y" in node ? Math.round(node.y) : 0,
+            width: "width" in node ? Math.round(node.width) : 0,
+            height: "height" in node ? Math.round(node.height) : 0,
           })),
         };
         break;
@@ -294,6 +342,82 @@ figma.ui.onmessage = async (msg: {
 
       case "lint_ux_microcopy": {
         result = await handleLintUXMicrocopy(params as any);
+        break;
+      }
+
+      // FigJam Native Tools
+      case "create_sticky_note": {
+        result = await handleCreateStickyNote(params as any);
+        break;
+      }
+
+      case "create_connector": {
+        result = await handleCreateConnector(params as any);
+        break;
+      }
+
+      case "create_shape_with_text": {
+        result = await handleCreateShapeWithText(params as any);
+        break;
+      }
+
+      // Figma Slides Native Tools
+      case "create_slide": {
+        result = await handleCreateSlide(params as any);
+        break;
+      }
+
+      case "get_slide_grid": {
+        result = await handleGetSlideGrid();
+        break;
+      }
+
+      // Variables & Token Authoring
+      case "create_variable_collection": {
+        result = await handleCreateVariableCollection(params as any);
+        break;
+      }
+
+      case "create_variable": {
+        result = await handleCreateVariable(params as any);
+        break;
+      }
+
+      case "bind_variable": {
+        result = await handleBindVariable(params as any);
+        break;
+      }
+
+      case "get_variables": {
+        result = await handleGetVariables();
+        break;
+      }
+
+      case "set_explicit_variable_mode": {
+        result = await handleSetExplicitVariableMode(params as any);
+        break;
+      }
+
+      // Real Image & Media Fills
+      case "set_image_fill": {
+        result = await handleSetImageFill(params as any);
+        break;
+      }
+
+      // Design-to-Code Export
+      case "export_tailwind_react": {
+        result = await handleExportTailwindReact(params as any);
+        break;
+      }
+
+      // Undo / Checkpoints
+      case "create_checkpoint": {
+        result = await handleCreateCheckpoint(params as any);
+        break;
+      }
+
+      case "restore_checkpoint": {
+        result = await handleRestoreCheckpoint(params as any);
         break;
       }
 

@@ -298,4 +298,4 @@ curl http://localhost:3000/health
 
 ## 📄 License
 
-MIT © [Chimbueze David](https://github.com/ChimbuezeDavid)
+MIT © [Chimbueze David](https://github.com/davidchimbueze)

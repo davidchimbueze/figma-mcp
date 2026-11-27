@@ -2,6 +2,7 @@ export interface BridgeRequest {
   id: string;
   action: string;
   params?: Record<string, any>;
+  targetClientId?: string;
 }
 
 export interface BridgeResponse {
@@ -11,8 +12,20 @@ export interface BridgeResponse {
   error?: string;
 }
 
-export interface FigmaPluginStatus {
-  connected: boolean;
+export interface ConnectedFigmaClientInfo {
+  clientId: string;
   fileName?: string;
   currentPage?: string;
+  editorType?: string;
+  active: boolean;
+}
+
+export interface FigmaPluginStatus {
+  connected: boolean;
+  mode?: "hub" | "spoke" | "stopped";
+  fileName?: string;
+  currentPage?: string;
+  editorType?: string;
+  activeClientId?: string;
+  clients?: ConnectedFigmaClientInfo[];
 }

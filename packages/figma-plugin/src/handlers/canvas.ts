@@ -19,6 +19,17 @@ export async function handleCreateFrame(params: {
 
   if (params.x !== undefined) frame.x = params.x;
   if (params.y !== undefined) frame.y = params.y;
+  if (!params.parentId && params.x === undefined && params.y === undefined) {
+    const siblings = figma.currentPage.children;
+    if (siblings.length > 0) {
+      const maxRight = siblings.reduce(
+        (max, n) => ("x" in n && "width" in n ? Math.max(max, n.x + n.width) : max),
+        0
+      );
+      frame.x = Math.round(maxRight + 80);
+      frame.y = 0;
+    }
+  }
 
   if (params.fill) {
     frame.fills = [createSolidPaint(params.fill)];
@@ -631,12 +642,15 @@ export async function handleManagePage(params: {
 }
 
 export async function handleExportNodeImage(params: {
-  nodeId: string;
+  nodeId?: string;
   scale?: number;
 }) {
-  const node = figma.getNodeById(params.nodeId);
+  const node = params.nodeId
+    ? await figma.getNodeByIdAsync(params.nodeId)
+    : figma.currentPage.selection[0] || figma.currentPage;
+
   if (!node || !("exportAsync" in node)) {
-    throw new Error(`Node '${params.nodeId}' cannot be exported.`);
+    throw new Error(`Node '${params.nodeId || "selection"}' cannot be exported.`);
   }
 
   const bytes = await (node as SceneNode).exportAsync({
@@ -649,6 +663,7 @@ export async function handleExportNodeImage(params: {
     nodeId: node.id,
     name: node.name,
     format: "PNG",
+    base64,
     base64Data: `data:image/png;base64,${base64}`,
   };
 }

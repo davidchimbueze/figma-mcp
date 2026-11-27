@@ -48,7 +48,9 @@ EXPOSE 3055
 
 # Set default transport to Streamable HTTP / SSE for remote cloud hosting
 ENV MCP_TRANSPORT=sse
+ENV MCP_HOST=0.0.0.0
 ENV PORT=3000
+ENV FIGMA_BRIDGE_HOST=0.0.0.0
 ENV FIGMA_BRIDGE_PORT=3055
 
 # Health check
