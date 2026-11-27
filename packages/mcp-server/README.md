@@ -71,7 +71,7 @@ flowchart LR
 4. Press `Ctrl + Alt + P` (Windows) or `Cmd + Opt + P` (Mac) to launch the plugin window.
 
 ### Step 2: Configure Your AI Assistant
-Your AI client spawns the MCP server automatically in the background using `npx -y @davidchimbueze/figma-mcp`—no manual terminal setup required.
+Your AI client spawns the MCP server automatically in the background using `npx -y @chimbuezedavid/figma-mcp`—no manual terminal setup required.
 
 #### Claude Desktop
 Add to your `claude_desktop_config.json`:
@@ -80,7 +80,7 @@ Add to your `claude_desktop_config.json`:
   "mcpServers": {
     "figma": {
       "command": "npx",
-      "args": ["-y", "@davidchimbueze/figma-mcp"]
+      "args": ["-y", "@chimbuezedavid/figma-mcp"]
     }
   }
 }
@@ -93,14 +93,14 @@ Add to `.cursor/mcp.json`:
   "mcpServers": {
     "figma": {
       "command": "npx",
-      "args": ["-y", "@davidchimbueze/figma-mcp"]
+      "args": ["-y", "@chimbuezedavid/figma-mcp"]
     }
   }
 }
 ```
 
 #### Antigravity / Gemini / Custom MCP Client
-* **Command:** `npx -y @davidchimbueze/figma-mcp`
+* **Command:** `npx -y @chimbuezedavid/figma-mcp`
 * **Transport:** `STDIO` (or Streamable HTTP at `http://127.0.0.1:3000/mcp`)
 
 ### Step 3: Verify the Live Bridge Connection
