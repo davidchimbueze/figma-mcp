@@ -4,8 +4,8 @@
   <img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="License: MIT" />
   <img src="https://img.shields.io/badge/Protocol-Model%20Context%20Protocol-22c55e.svg?style=flat-square" alt="MCP Protocol" />
   <img src="https://img.shields.io/badge/Figma-Plugin%20API%201.0-a855f7.svg?style=flat-square" alt="Figma API" />
-  <img src="https://img.shields.io/badge/TypeScript-5.4-3178c6.svg?style=flat-square" alt="TypeScript" />
-  <img src="https://img.shields.io/badge/Tools-40%20Production%20Tools-f59e0b.svg?style=flat-square" alt="40 Tools" />
+  <img src="https://img.shields.io/badge/TypeScript-5.8-3178c6.svg?style=flat-square" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/Tools-64%20Production%20Tools-f59e0b.svg?style=flat-square" alt="64 Tools" />
 </p>
 
 <p align="center">
@@ -38,16 +38,16 @@ flowchart LR
     end
 
     subgraph Server["Figma MCP Core"]
-        MCPServer["Node.js MCP Server<br/>(40 Tools + 3 Resources)"]
-        Bridge["WebSocket Bridge Server<br/>(ws://localhost:3055)"]
+        MCPServer["Node.js MCP Server<br/>(64 Tools + 3 Resources)"]
+        Bridge["Hub-and-Spoke WebSocket Bridge<br/>(ws://localhost:3055)"]
     end
 
     subgraph Desktop["Figma Desktop Sandbox"]
-        Plugin["Figma Companion Plugin<br/>(Unthrottled Web Worker Keep-Alive)"]
-        Canvas["Native Figma Canvas Engine<br/>(AutoLayout, Typography, Prototyping)"]
+        Plugin["Figma Companion Plugin<br/>(Design, FigJam & Slides + Keep-Alive)"]
+        Canvas["Native Figma Canvas Engine<br/>(AutoLayout, Variables, Prototyping)"]
     end
 
-    Agent <--"STDIO (JSON-RPC)"--> MCPServer
+    Agent <--"STDIO / Streamable HTTP (/mcp) / SSE"--> MCPServer
     MCPServer <--> Bridge
     Bridge <--"Local Loopback (ws://)"--> Plugin
     Plugin <--"Figma Plugin API (figma.*)"--> Canvas
@@ -57,8 +57,8 @@ flowchart LR
     style Desktop fill:#0f172a,stroke:#a855f7,stroke-width:2px,color:#f8fafc
 ```
 
-1. **MCP Server (`packages/mcp-server`)**: Communicates over standard `STDIO` with LLM clients, exposing **40 specialized design and UX tools**, while hosting a dual-stack local loopback WebSocket server on port `3055`.
-2. **Figma Companion Plugin (`packages/figma-plugin`)**: Sandboxed plugin running inside Figma Desktop with an unthrottled Web Worker heartbeat loop. Connects to the local bridge and directly executes native `figma.*` canvas operations, font loading, AutoLayout hierarchy, and prototype interaction noodles.
+1. **MCP Server (`packages/mcp-server`)**: Communicates over `STDIO`, Streamable HTTP (`/mcp`), or `SSE` with LLM clients, exposing **64 specialized design, FigJam, Slides, Variables, and UX tools**, while hosting a Hub-and-Spoke loopback WebSocket bridge on port `3055` (allowing Antigravity, Claude Desktop, and Cursor to connect concurrently with automatic Hub failover).
+2. **Figma Companion Plugin (`packages/figma-plugin`)**: Sandboxed plugin running inside Figma Desktop (Design, FigJam, and Figma Slides) with an unthrottled Web Worker heartbeat loop. Connects to the local bridge and directly executes native `figma.*` canvas operations, Variables/Modes, AutoLayout hierarchy, and prototype interactions.
 
 ---
 
@@ -71,7 +71,7 @@ flowchart LR
 4. Press `Ctrl + Alt + P` (Windows) or `Cmd + Opt + P` (Mac) to launch the plugin window.
 
 ### Step 2: Configure Your AI Assistant
-Your AI client spawns the MCP server automatically in the background using `npx -y figma-mcp`—no manual terminal setup required.
+Your AI client spawns the MCP server automatically in the background using `npx -y @davidchimbueze/figma-mcp`—no manual terminal setup required.
 
 #### Claude Desktop
 Add to your `claude_desktop_config.json`:
@@ -80,7 +80,7 @@ Add to your `claude_desktop_config.json`:
   "mcpServers": {
     "figma": {
       "command": "npx",
-      "args": ["-y", "figma-mcp"]
+      "args": ["-y", "@davidchimbueze/figma-mcp"]
     }
   }
 }
@@ -93,15 +93,15 @@ Add to `.cursor/mcp.json`:
   "mcpServers": {
     "figma": {
       "command": "npx",
-      "args": ["-y", "figma-mcp"]
+      "args": ["-y", "@davidchimbueze/figma-mcp"]
     }
   }
 }
 ```
 
 #### Antigravity / Gemini / Custom MCP Client
-* **Command:** `npx -y figma-mcp`
-* **Transport:** `STDIO`
+* **Command:** `npx -y @davidchimbueze/figma-mcp`
+* **Transport:** `STDIO` (or Streamable HTTP at `http://127.0.0.1:3000/mcp`)
 
 ### Step 3: Verify the Live Bridge Connection
 * In Figma Desktop, look at the **Figma MCP Bridge** plugin window.
@@ -125,7 +125,7 @@ Open Claude Desktop or Cursor and test any of these prompts:
 
 ---
 
-## 🛠️ Complete Toolset Reference (39 Tools)
+## 🛠️ Complete Toolset Reference (64 Tools)
 
 ### 1. UX Intelligence & Cognitive Architecture
 * **`generate_state_matrix`**: Generates the **5 Essential States of UI** (*Ideal, Empty Onboarding, Loading Skeleton Shimmer, Empathetic Error with 1-click retry, and Partial/Boundary Stress Test*) organized neatly inside a labeled Section or Component Set.
@@ -180,12 +180,13 @@ Open Claude Desktop or Cursor and test any of these prompts:
 * **`find_nodes`**: Searches canvas by keyword or node type.
 * **`manage_page`**: Creates or switches active pages.
 * **`get_document_tokens`**: Extracts local color paint styles, text typography styles, and effect styles directly from the document.
-* **`export_node_image`**: Exports 2x Retina PNG snapshots as base64 for visual verification.
+* **`export_node_image`**: Exports 2x Retina PNG snapshots as live MCP `image` blocks for direct visual inspection by the AI (defaults to selection or current page if `nodeId` is omitted).
 
-### 5. Canvas Diagnostics & Semantic Inspection
-* **`get_figma_status`**: Checks whether the Figma Desktop companion plugin is connected.
+### 5. Canvas Diagnostics, Multi-Tab & Semantic Inspection
+* **`get_figma_status`**: Checks whether the Figma Desktop companion plugin is connected, bridge mode (`hub`/`spoke`), active `editorType`, and all open Figma tabs.
+* **`select_figma_file`**: Switches the active target Figma document when multiple Figma Desktop tabs are connected to the bridge.
 * **`ping_figma`**: Tests round-trip WebSocket latency and document verification.
-* **`get_document_info`**: Retrieves document name, pages list, active page, and selection count.
+* **`get_document_info`**: Retrieves document name, `editorType`, pages list, viewport bounds/zoom, top-level canvas children with coordinates/sizes, `suggestedNextPosition` for non-overlapping placement, and selection details.
 * **`get_design_context`**: Extracts a token-efficient semantic design outline of the page (artboards, buttons, cards, inputs, and prototype starting points) without vector noise.
 * **`inspect_node`**: Recursively inspects any node by ID with strict depth capping (max 4) to protect LLM context windows, serializing dimensions, layout, fills, text characters, and active `fontName` (family and weight).
 * **`get_selection`**: Inspects details of elements currently highlighted on the canvas.
@@ -199,6 +200,25 @@ Open Claude Desktop or Cursor and test any of these prompts:
 * **`rest_post_comment`**: Post review feedback directly to a Figma screen pin via REST API.
 * **`rest_get_variables`**: Read Figma Enterprise / Organization Variables (color themes, spacing scales, modes).
 * **`rest_get_components`**: List published component library definitions and documentation links.
+
+### 7. FigJam & Figma Slides Native Tools
+* **`create_sticky_note`**: Creates a native FigJam sticky note with text, author visibility, wide/square toggle, color, and position.
+* **`create_connector`**: Creates a native FigJam connector between two nodes or coordinates with magnet sides, line routing (`ELBOWED`, `STRAIGHT`, `CURVED`), dash patterns, and arrow/ERD caps.
+* **`create_shape_with_text`**: Creates native FigJam diagram shapes (`ROUNDED_RECTANGLE`, `DIAMOND`, `ENG_DATABASE`, etc.) with labeled text.
+* **`create_slide`**: Creates a 16:9 slide in Figma Slides with optional title, subtitle, layout preset (`TITLE`, `TITLE_AND_BODY`, `BLANK`), and grid position.
+* **`get_slide_grid`**: Inspects the current Figma Slides deck structure, rows, columns, and slide ordering.
+
+### 8. Variables, Media Fills, Code Export & Checkpoints
+* **`create_variable_collection`**: Creates a Figma Variable Collection with optional initial modes (e.g., `["Dark", "Light"]`).
+* **`add_variable_mode`**: Adds a new mode (e.g., `"Dark"` or `"Light"`) to an existing Variable Collection.
+* **`create_variable`**: Creates `COLOR`, `FLOAT`, `STRING`, or `BOOLEAN` variables and sets per-mode values (hex strings auto-convert to RGBA).
+* **`get_variables`**: Lists all local Variable Collections, modes, and variables.
+* **`bind_variable`**: Binds a variable to `fills`, `strokes`, or scalar node properties (`cornerRadius`, `itemSpacing`, `opacity`, etc.).
+* **`set_explicit_variable_mode`**: Switches a frame or node's explicit variable mode (e.g., `"Dark"` / `"Light"`) in one call.
+* **`set_variable_mode_action`**: Attaches a `SET_VARIABLE_MODE` prototype interaction to a node (requires a paid Figma plan in Present mode).
+* **`set_image_fill`**: Applies a real image fill from a URL (`figma.createImageAsync`), base64 data URI, or local file path.
+* **`export_tailwind_react`**: Converts a Figma node tree into a React component with Tailwind CSS utility classes and optional CSS variable fallbacks.
+* **`create_checkpoint`** / **`restore_checkpoint`**: Snapshots node properties before destructive batch edits and restores them by `checkpointId`.
 
 ---
 
@@ -254,13 +274,16 @@ npm install
 # 2. Build monorepo workspaces
 npm run build
 
-# 3. Clean port 3055 if locked by an orphaned background process
+# 3. Run automated test suite (Vitest)
+npm test
+
+# 4. Clean port 3055 if locked by an orphaned background process
 npm run clean:port
 
-# 4. Package standalone plugin & zip
+# 5. Package standalone plugin & zip
 npm run package
 
-# 5. Run server in development watch mode
+# 6. Run server in development watch mode
 npm run dev:server
 ```
 
@@ -274,18 +297,24 @@ Used by Claude Desktop, Cursor, and Antigravity:
 node packages/mcp-server/dist/index.js
 ```
 
-### 2. Remote Mode (Streamable HTTP / SSE)
+### 2. Remote Mode (Streamable HTTP & SSE)
 Run as a cloud service or team gateway on port `3000`:
 ```bash
-node packages/mcp-server/dist/index.js --transport=sse
-# or with environment variables:
-MCP_TRANSPORT=sse PORT=3000 node packages/mcp-server/dist/index.js
+node packages/mcp-server/dist/index.js --transport=http
+# or --transport=sse / environment variables:
+MCP_TRANSPORT=http PORT=3000 node packages/mcp-server/dist/index.js
 ```
 
 Endpoints provided:
-* **`GET /health`**: Health check, uptime, bridge status, and REST config.
-* **`GET /sse`**: SSE connection stream.
-* **`POST /messages?sessionId=...`**: JSON-RPC message ingress.
+* **`GET /health`**: Health check, uptime, bridge status, active sessions, and REST config.
+* **`POST / GET / DELETE /mcp`**: Streamable HTTP transport (MCP 2025-03-26 spec, `mcp-session-id` session management).
+* **`GET /sse`**: Legacy SSE connection stream.
+* **`POST /messages?sessionId=...`**: Legacy SSE JSON-RPC message ingress.
+
+Optional security environment variables:
+* **`FIGMA_BRIDGE_SECRET`**: Shared secret token required on WebSocket upgrades (`x-bridge-token` header or `?token=` query).
+* **`MCP_AUTH_TOKEN`**: Bearer token required on `/mcp`, `/sse`, and `/messages`.
+* **`MCP_HOST` / `FIGMA_BRIDGE_HOST`**: Bind addresses (both default to `127.0.0.1` loopback).
 
 ### 3. Docker Container Deployment
 Run with Docker Compose:

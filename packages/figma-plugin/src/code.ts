@@ -32,6 +32,7 @@ import {
   handleGetPrototypeConnections,
   handleBatchLinkPrototype,
   handleSetOverlayInteraction,
+  handleSetVariableModeAction,
 } from "./handlers/prototyping";
 import { handleLintDesignCompliance } from "./handlers/linter";
 import {
@@ -53,6 +54,7 @@ import {
   handleBindVariable,
   handleGetVariables,
   handleSetExplicitVariableMode,
+  handleAddVariableMode,
 } from "./handlers/tokens";
 import {
   handleSetImageFill,
@@ -395,6 +397,16 @@ figma.ui.onmessage = async (msg: {
 
       case "set_explicit_variable_mode": {
         result = await handleSetExplicitVariableMode(params as any);
+        break;
+      }
+
+      case "add_variable_mode": {
+        result = await handleAddVariableMode(params as any);
+        break;
+      }
+
+      case "set_variable_mode_action": {
+        result = await handleSetVariableModeAction(params as any);
         break;
       }
 

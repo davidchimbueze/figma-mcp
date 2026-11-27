@@ -16,7 +16,7 @@ import { restClient } from "./rest-client.js";
 // Initialize the Figma MCP server
 const server = new McpServer({
   name: "figma-mcp",
-  version: "1.1.0",
+  version: "2.0.0",
 });
 
 // Tool: Check bridge status
@@ -1900,6 +1900,33 @@ server.tool(
     mode: z.string().describe("Mode name (e.g. 'Dark', 'Light') or modeId"),
   },
   async (params) => textResult(await bridge.sendCommand("set_explicit_variable_mode", params))
+);
+
+server.tool(
+  "add_variable_mode",
+  "Add a new mode (e.g. 'Dark' or 'Light') to an existing Figma Variable Collection",
+  {
+    collectionId: z.string().describe("Target VariableCollection ID"),
+    name: z.string().describe("Mode name to add (e.g. 'Dark', 'Light')"),
+  },
+  async (params) => textResult(await bridge.sendCommand("add_variable_mode", params))
+);
+
+server.tool(
+  "set_variable_mode_action",
+  "Attach a 'Set Variable Mode' prototype interaction to a node (e.g. switch Dark/Light mode on click in Figma Present mode)",
+  {
+    sourceNodeId: z.string().describe("Interactive source node ID (e.g. theme toggle button)"),
+    collectionId: z.string().describe("Target VariableCollection ID"),
+    mode: z.string().describe("Target mode name (e.g. 'Dark', 'Light') or modeId"),
+    triggerType: z
+      .enum(["ON_CLICK", "ON_HOVER", "ON_PRESS", "ON_DRAG", "AFTER_TIMEOUT"])
+      .optional()
+      .describe("Interaction trigger (defaults to 'ON_CLICK')"),
+    timeout: z.number().optional().describe("Timeout in ms when triggerType is AFTER_TIMEOUT"),
+    append: z.boolean().optional().describe("Append to existing reactions instead of replacing (defaults to true)"),
+  },
+  async (params) => textResult(await bridge.sendCommand("set_variable_mode_action", params))
 );
 
 // ========================================================================

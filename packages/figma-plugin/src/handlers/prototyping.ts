@@ -288,3 +288,78 @@ export async function handleSetOverlayInteraction(params: OverlayInteractionPara
   };
 }
 
+export async function handleSetVariableModeAction(params: {
+  sourceNodeId: string;
+  collectionId: string;
+  mode: string;
+  triggerType?: "ON_CLICK" | "ON_HOVER" | "ON_PRESS" | "ON_DRAG" | "AFTER_TIMEOUT";
+  timeout?: number;
+  append?: boolean;
+}) {
+  const sourceNode = await figma.getNodeByIdAsync(params.sourceNodeId);
+  if (!sourceNode) {
+    throw new Error(`Source node '${params.sourceNodeId}' not found.`);
+  }
+  if (!("setReactionsAsync" in sourceNode) && !("reactions" in sourceNode)) {
+    throw new Error(`Node '${params.sourceNodeId}' does not support prototype reactions.`);
+  }
+
+  const collection = await figma.variables.getVariableCollectionByIdAsync(params.collectionId);
+  if (!collection) {
+    throw new Error(`Variable collection '${params.collectionId}' not found.`);
+  }
+
+  const matched =
+    collection.modes.find((m) => m.modeId === params.mode) ||
+    collection.modes.find((m) => m.name.toLowerCase() === params.mode.toLowerCase());
+
+  if (!matched) {
+    throw new Error(
+      `Mode '${params.mode}' not found in collection '${collection.name}'. Available modes: ${collection.modes
+        .map((m) => `${m.name} (${m.modeId})`)
+        .join(", ")}`
+    );
+  }
+
+  const triggerType = params.triggerType || "ON_CLICK";
+  const trigger: Trigger =
+    triggerType === "AFTER_TIMEOUT"
+      ? { type: "AFTER_TIMEOUT", timeout: (params.timeout ?? 800) / 1000 }
+      : { type: triggerType };
+
+  const reaction: Reaction = {
+    trigger,
+    actions: [
+      {
+        type: "SET_VARIABLE_MODE",
+        variableCollectionId: collection.id,
+        variableModeId: matched.modeId,
+      },
+    ],
+  };
+
+  const existingReactions: Reaction[] =
+    params.append !== false && Array.isArray((sourceNode as any).reactions)
+      ? (sourceNode as any).reactions.slice()
+      : [];
+  const nextReactions = [...existingReactions, reaction];
+
+  if ("setReactionsAsync" in sourceNode) {
+    await (sourceNode as any).setReactionsAsync(nextReactions);
+  } else {
+    (sourceNode as any).reactions = nextReactions;
+  }
+
+  return {
+    sourceId: sourceNode.id,
+    sourceName: sourceNode.name,
+    trigger: triggerType,
+    collectionId: collection.id,
+    collectionName: collection.name,
+    modeId: matched.modeId,
+    modeName: matched.name,
+    totalReactions: nextReactions.length,
+    success: true,
+  };
+}
+

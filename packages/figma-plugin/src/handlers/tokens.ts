@@ -188,3 +188,37 @@ export async function handleSetExplicitVariableMode(params: {
     modeName: matched.name,
   };
 }
+
+export async function handleAddVariableMode(params: {
+  collectionId: string;
+  name: string;
+}) {
+  const collection = await figma.variables.getVariableCollectionByIdAsync(params.collectionId);
+  if (!collection) {
+    throw new Error(`Variable collection '${params.collectionId}' not found`);
+  }
+
+  const existing = collection.modes.find(
+    (m) => m.name.toLowerCase() === params.name.toLowerCase()
+  );
+  if (existing) {
+    return {
+      collectionId: collection.id,
+      collectionName: collection.name,
+      modeId: existing.modeId,
+      modeName: existing.name,
+      alreadyExisted: true,
+      modes: collection.modes.map((m) => ({ modeId: m.modeId, name: m.name })),
+    };
+  }
+
+  const modeId = collection.addMode(params.name);
+  return {
+    collectionId: collection.id,
+    collectionName: collection.name,
+    modeId,
+    modeName: params.name,
+    alreadyExisted: false,
+    modes: collection.modes.map((m) => ({ modeId: m.modeId, name: m.name })),
+  };
+}

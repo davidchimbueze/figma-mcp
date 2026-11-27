@@ -1,6 +1,6 @@
 {
   "name": "@davidchimbueze/figma-mcp",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "type": "module",
   "description": "Enterprise Model Context Protocol (MCP) server & companion plugin for AI-driven UI/UX design & prototyping in Figma",
   "license": "MIT",

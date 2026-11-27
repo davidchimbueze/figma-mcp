@@ -1694,6 +1694,58 @@
       };
     });
   }
+  function handleSetVariableModeAction(params) {
+    return __async(this, null, function* () {
+      var _a;
+      const sourceNode = yield figma.getNodeByIdAsync(params.sourceNodeId);
+      if (!sourceNode) {
+        throw new Error(`Source node '${params.sourceNodeId}' not found.`);
+      }
+      if (!("setReactionsAsync" in sourceNode) && !("reactions" in sourceNode)) {
+        throw new Error(`Node '${params.sourceNodeId}' does not support prototype reactions.`);
+      }
+      const collection = yield figma.variables.getVariableCollectionByIdAsync(params.collectionId);
+      if (!collection) {
+        throw new Error(`Variable collection '${params.collectionId}' not found.`);
+      }
+      const matched = collection.modes.find((m) => m.modeId === params.mode) || collection.modes.find((m) => m.name.toLowerCase() === params.mode.toLowerCase());
+      if (!matched) {
+        throw new Error(
+          `Mode '${params.mode}' not found in collection '${collection.name}'. Available modes: ${collection.modes.map((m) => `${m.name} (${m.modeId})`).join(", ")}`
+        );
+      }
+      const triggerType = params.triggerType || "ON_CLICK";
+      const trigger = triggerType === "AFTER_TIMEOUT" ? { type: "AFTER_TIMEOUT", timeout: ((_a = params.timeout) != null ? _a : 800) / 1e3 } : { type: triggerType };
+      const reaction = {
+        trigger,
+        actions: [
+          {
+            type: "SET_VARIABLE_MODE",
+            variableCollectionId: collection.id,
+            variableModeId: matched.modeId
+          }
+        ]
+      };
+      const existingReactions = params.append !== false && Array.isArray(sourceNode.reactions) ? sourceNode.reactions.slice() : [];
+      const nextReactions = [...existingReactions, reaction];
+      if ("setReactionsAsync" in sourceNode) {
+        yield sourceNode.setReactionsAsync(nextReactions);
+      } else {
+        sourceNode.reactions = nextReactions;
+      }
+      return {
+        sourceId: sourceNode.id,
+        sourceName: sourceNode.name,
+        trigger: triggerType,
+        collectionId: collection.id,
+        collectionName: collection.name,
+        modeId: matched.modeId,
+        modeName: matched.name,
+        totalReactions: nextReactions.length,
+        success: true
+      };
+    });
+  }
 
   // src/handlers/linter.ts
   function handleLintDesignCompliance(params) {
@@ -2926,6 +2978,36 @@
       };
     });
   }
+  function handleAddVariableMode(params) {
+    return __async(this, null, function* () {
+      const collection = yield figma.variables.getVariableCollectionByIdAsync(params.collectionId);
+      if (!collection) {
+        throw new Error(`Variable collection '${params.collectionId}' not found`);
+      }
+      const existing = collection.modes.find(
+        (m) => m.name.toLowerCase() === params.name.toLowerCase()
+      );
+      if (existing) {
+        return {
+          collectionId: collection.id,
+          collectionName: collection.name,
+          modeId: existing.modeId,
+          modeName: existing.name,
+          alreadyExisted: true,
+          modes: collection.modes.map((m) => ({ modeId: m.modeId, name: m.name }))
+        };
+      }
+      const modeId = collection.addMode(params.name);
+      return {
+        collectionId: collection.id,
+        collectionName: collection.name,
+        modeId,
+        modeName: params.name,
+        alreadyExisted: false,
+        modes: collection.modes.map((m) => ({ modeId: m.modeId, name: m.name }))
+      };
+    });
+  }
 
   // src/handlers/mediaAndExport.ts
   function handleSetImageFill(params) {
@@ -3470,6 +3552,14 @@ ${jsx}
         }
         case "set_explicit_variable_mode": {
           result = yield handleSetExplicitVariableMode(params);
+          break;
+        }
+        case "add_variable_mode": {
+          result = yield handleAddVariableMode(params);
+          break;
+        }
+        case "set_variable_mode_action": {
+          result = yield handleSetVariableModeAction(params);
           break;
         }
         // Real Image & Media Fills

@@ -125,7 +125,7 @@ const claudeConfig = {
   mcpServers: {
     figma: {
       command: "npx",
-      args: ["-y", "figma-mcp"],
+      args: ["-y", "@davidchimbueze/figma-mcp"],
       env: {
         FIGMA_ACCESS_TOKEN: "your_optional_figma_rest_token_here",
       },
@@ -137,7 +137,7 @@ const cursorConfig = {
   mcpServers: {
     figma: {
       command: "npx",
-      args: ["-y", "figma-mcp"],
+      args: ["-y", "@davidchimbueze/figma-mcp"],
       env: {
         FIGMA_ACCESS_TOKEN: "your_optional_figma_rest_token_here",
       },
@@ -148,7 +148,7 @@ const cursorConfig = {
 const antigravityConfig = {
   figma: {
     command: "npx",
-    args: ["-y", "figma-mcp"],
+    args: ["-y", "@davidchimbueze/figma-mcp"],
     env: {
       FIGMA_ACCESS_TOKEN: "your_optional_figma_rest_token_here",
     },
