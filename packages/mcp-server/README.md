@@ -20,7 +20,7 @@ Traditional AI design tools produce "Dribbble-grade slop"—glossy, unvalidated 
 
 | Challenge | Traditional AI & Cloud API Limitation | The Figma MCP Solution |
 | :--- | :--- | :--- |
-| **1. The "Read-Only" API Barrier** | Figma's cloud REST API is strictly **read-only** for canvas graphics. It cannot create frames, render vectors, configure AutoLayout, or wire prototypes on an active canvas. | **Dual-Transport Bidirectional Bridge**<br>Pairs STDIO JSON-RPC with a local loopback WebSocket (`ws://localhost:3055`) to a desktop plugin with 100% write access to the native `figma.*` engine. |
+| **1. The "Read-Only" API Barrier** | Figma's cloud REST API is strictly **read-only** for canvas graphics. It cannot create frames, render vectors, configure AutoLayout, or wire prototypes on an active canvas. | **Multi-Transport Bidirectional Bridge**<br>Pairs `STDIO`, Streamable HTTP (`/mcp`), and `SSE` with a Hub-and-Spoke loopback WebSocket (`ws://localhost:3055`) to a desktop plugin with 100% write access to the native `figma.*` engine. |
 | **2. Multi-Roundtrip Latency Explosion** | Generating a single screen via primitive calls (`create_frame` $\rightarrow$ `create_rectangle`...) requires 100+ roundtrips, exhausting context windows and causing timeout crashes. | **Declarative Atomic Tree (`generate_ui_tree`)**<br>Compiles an entire nested screen hierarchy with AutoLayout, typography, colors, and semantic tags in a single payload in $< 200\text{ms}$. |
 | **3. "AI Slop" & HCI Deficiency** | LLMs produce amateur visual outputs: buttons littered with emojis, uncalibrated leading that clips text, arbitrary spacing (`13px`, `27px`), and tiny inaccessible touch targets ($< 44\text{px}$). | **Enterprise Design Guardian & HCI Engine**<br>Automated zero-emoji sanitizer, 8pt spatial grid snapping, intelligent proportional typography leading/tracking, and Apple HIG 44px minimum touch target enforcement. |
 | **4. State Incompleteness & First-Run Blindness** | Generative AI suffers from "state blindness"—producing exclusively static, populated mockups under ideal conditions. In real-world software, over half of the user lifecycle is spent in non-ideal states (zero-data onboarding, high-latency loading, network faults, and sparse datasets). Neglecting these lifecycle states leaves designs brittle, forces engineering teams to improvise fallback UI in production, and drives high first-run user churn. | **The "5 States of UI" Engine (`generate_state_matrix`)**<br>Instantly generates Ideal, Empty Onboarding, Loading Skeleton Shimmer, Empathetic Error with 1-click retry, and Partial/Boundary stress-test states. |
@@ -65,7 +65,7 @@ flowchart LR
 ## ⚡ 60-Second Quickstart
 
 ### Step 1: Install Companion Plugin in Figma Desktop
-1. Download or extract **[`dist-release/figma-companion-plugin.zip`](./dist-release/figma-companion-plugin.zip)** (17 KB standalone bundle).
+1. Download or extract **[`dist-release/figma-companion-plugin.zip`](./dist-release/figma-companion-plugin.zip)** (32 KB standalone bundle).
 2. In Figma Desktop, open any design file $\rightarrow$ right-click canvas $\rightarrow$ **Plugins** $\rightarrow$ **Development** $\rightarrow$ **"Import plugin from manifest..."**.
 3. Select `manifest.json` from the extracted folder.
 4. Press `Ctrl + Alt + P` (Windows) or `Cmd + Opt + P` (Mac) to launch the plugin window.
@@ -139,6 +139,7 @@ Open Claude Desktop or Cursor and test any of these prompts:
 * **`lint_ux_microcopy`**: Audits UX writing anti-patterns (Lorem Ipsum, ambiguous CTAs like *"Submit"*, robotic blaming errors like *"Invalid input"*), providing empathetic, high-converting copy recommendations.
 
 ### 2. Declarative Generation & Design Guardian
+* **`plan_screen_architecture`**: Plans and outlines a screen's UX architecture, layout sections, and component hierarchy before generating nodes.
 * **`generate_ui_tree`**: Generates full hierarchical screens with AutoLayout, typography, colors, and tagged interactive elements in a single atomic call:
   * **Presets**: `iPhone 16`, `iPhone 16 Pro Max`, `Android`, `Desktop`, `Tablet`.
   * **Elements**: `frame`, `card`, `button`, `text`, `divider`, `spacer`.
@@ -160,7 +161,7 @@ Open Claude Desktop or Cursor and test any of these prompts:
 * **`set_overlay_interaction`**: Configures modal dialogs, slide-over panels, and dropdown overlays with customizable backdrops, animations, and click-outside dismissal rules.
 
 ### 4. Canvas Primitives, Components & Polish
-* **`create_frame`**: Creates container frames or artboards.
+* **`create_frame`**: Creates container frames or artboards (auto-places top-level frames at the next non-overlapping horizontal slot when `x`/`y` are omitted).
 * **`create_rectangle`**: Creates shapes, cards, or placeholders.
 * **`create_ellipse`**: Creates circular/elliptical shapes (avatars, badges, status dots).
 * **`create_svg_icon`**: Renders and inserts scalable SVG vector graphics with automatic color tinting.
