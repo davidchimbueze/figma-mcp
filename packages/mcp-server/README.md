@@ -227,17 +227,19 @@ Open Claude Desktop or Cursor and test any of these prompts:
 
 Figma MCP eliminates arbitrary design decisions and blanket approvals by pairing niche-adaptive typographic systems with strict phased confirmation protocols:
 
-### 1. Niche-Adaptive Typography Engine
-Instead of enforcing rigid, generic fonts across all projects, Figma MCP allows the user or AI to select typography tailored to the exact industry and brand personality:
+### 1. Niche-Adaptive Typography Engine (Optional, Prompt-Activated)
+`apply_typography_theme` and the archetype system in `generate_ui_tree` are **optional** and activate only when you prompt for a typography theme or archetype—normal canvas commands will not interrupt you with font questions.
 
-| Design Niche | Personality & Tone | Typical Headings | Typical Body & Controls |
+Built-in `ARCHETYPE_FONT_PAIRINGS` (`generate_ui_tree`):
+
+| Archetype | Headings | Body | Accent |
 | :--- | :--- | :--- | :--- |
-| **Educational Advisory & Legal** | Academic prestige, intellectual weight, institutional trust | **Playfair Display**, **Merriweather**, **Lora** | **Inter**, **Source Sans 3** |
-| **Enterprise SaaS & Fintech** | Modern, geometric precision, high data density | **Plus Jakarta Sans**, **Inter**, **SF Pro** | **Inter**, **Roboto** |
-| **Luxury, Editorial & Fashion** | High elegance, high contrast, bespoke aesthetic | **Cormorant Garamond**, **Bodoni Moda** | **DM Sans**, **Outfit** |
-| **Developer Tools & AI Platforms** | Technical credibility, crisp monospaced hierarchy | **Space Grotesk**, **JetBrains Mono** | **Inter**, **Fira Code** |
+| **`institutional`** | **Playfair Display** | **Inter** | **Cinzel** |
+| **`modern-saas`** | **Inter** | **Inter** | **Inter** |
+| **`corporate`** | **Roboto** | **Inter** | **Roboto Mono** |
+| **`creative-editorial`** | **Playfair Display** | **Inter** | **Playfair Display** |
 
-With `apply_typography_theme`, the AI can batch-apply a complete font system across an entire artboard hierarchy in a single $< 200\text{ms}$ call with intelligent heading detection (`fontSize >= 20` or title keywords) and automatic weight preloading.
+With `apply_typography_theme`, you can also pass any custom `headingFont` and `bodyFont` available in Figma to batch-apply a font pairing across an entire artboard hierarchy—with automatic heading detection (`fontSize >= 20` or `title`/`heading`/`headline`/`h1`–`h3` layer names), weight preloading, and proportional leading/tracking calibration.
 
 ### 2. Granular Step-by-Step Plan Approval Protocol
 Blanket "all-or-nothing" approvals (*"Do you approve this 6-phase redesign? Yes/No"*) create critical blind spots where users cannot approve some phases while adjusting others. 
