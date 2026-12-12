@@ -12,12 +12,33 @@ import { z } from "zod";
 import { bridge } from "./bridge.js";
 import { logger } from "./logger.js";
 import { restClient } from "./rest-client.js";
+import {
+  compactJson,
+  pruneNodeData,
+  parseToolProfiles,
+  shouldRegisterTool,
+} from "./optimize.js";
 
 // Initialize the Figma MCP server
-const server = new McpServer({
-  name: "figma-mcp",
-  version: "2.0.0",
-});
+const server = new McpServer(
+  {
+    name: "figma-mcp",
+    version: "2.1.0",
+  },
+  {
+    instructions:
+      "Token-efficiency rules: (1) Prefer generate_ui_tree, batch_update_nodes, and batch_link_prototype over single-node calls. (2) Inspect with get_design_context or inspect_node using shallow maxDepth (1-2) and fields projection rather than dumping full pages. (3) Do not re-read nodes after a write if the write already returned IDs. (4) Keep summaries concise; never echo raw node JSON.",
+  }
+);
+
+const activeToolProfiles = parseToolProfiles();
+const registerTool = server.tool.bind(server);
+server.tool = ((name: string, ...rest: unknown[]) => {
+  if (!shouldRegisterTool(name, activeToolProfiles)) {
+    return undefined as any;
+  }
+  return (registerTool as any)(name, ...rest);
+}) as typeof server.tool;
 
 // Tool: Check bridge status
 server.tool(
@@ -30,7 +51,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(status, null, 2),
+          text: compactJson(status),
         },
       ],
     };
@@ -50,7 +71,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(status, null, 2),
+          text: compactJson(status),
         },
       ],
     };
@@ -101,7 +122,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -128,7 +149,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -155,7 +176,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -183,7 +204,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -266,39 +287,41 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
   }
 );
 
+const updateNodePropsShape = {
+  nodeId: z.string().describe("Target node ID"),
+  name: z.string().optional().describe("New name for the node"),
+  x: z.number().optional().describe("New X coordinate"),
+  y: z.number().optional().describe("New Y coordinate"),
+  width: z.number().optional().describe("New width in pixels"),
+  height: z.number().optional().describe("New height in pixels"),
+  fill: z.string().optional().describe("New hex color fill (e.g. '#FFFFFF')"),
+  image: z.string().optional().describe("New image URL, local file path, or base64 data URI"),
+  cornerRadius: z.number().optional().describe("New corner radius"),
+  opacity: z.number().optional().describe("Opacity from 0 to 1"),
+  visible: z.boolean().optional().describe("Visibility boolean"),
+  layoutAlign: z.enum(["INHERIT", "STRETCH", "MIN", "CENTER", "MAX"]).optional().describe("Layout alignment in parent flex container"),
+  layoutGrow: z.number().optional().describe("Flex grow factor (0 or 1)"),
+  textAutoResize: z.enum(["NONE", "WIDTH_AND_HEIGHT", "HEIGHT", "TRUNCATE"]).optional().describe("Text auto-resize mode"),
+  primaryAxisAlignItems: z.enum(["MIN", "CENTER", "MAX", "SPACE_BETWEEN"]).optional().describe("Primary axis alignment for frames"),
+  counterAxisAlignItems: z.enum(["MIN", "CENTER", "MAX", "BASELINE"]).optional().describe("Counter axis alignment for frames"),
+  itemSpacing: z.number().optional().describe("AutoLayout gap between children"),
+  fontFamily: z.string().optional().describe("New font family for text nodes (e.g. 'Playfair Display', 'Inter')"),
+  fontWeight: z.string().optional().describe("New font weight/style for text nodes (e.g. 'Bold', 'Regular', 'SemiBold')"),
+  fontSize: z.number().optional().describe("New font size in pixels"),
+};
+
 // Tool: Update properties of an existing node
 server.tool(
   "update_node",
   "Update dimensions, coordinates, fills, images (supports local file paths), corner radius, opacity, layout alignment, or text auto-resize of an existing node",
-  {
-    nodeId: z.string().describe("Target node ID"),
-    name: z.string().optional().describe("New name for the node"),
-    x: z.number().optional().describe("New X coordinate"),
-    y: z.number().optional().describe("New Y coordinate"),
-    width: z.number().optional().describe("New width in pixels"),
-    height: z.number().optional().describe("New height in pixels"),
-    fill: z.string().optional().describe("New hex color fill (e.g. '#FFFFFF')"),
-    image: z.string().optional().describe("New image URL, local file path, or base64 data URI"),
-    cornerRadius: z.number().optional().describe("New corner radius"),
-    opacity: z.number().optional().describe("Opacity from 0 to 1"),
-    visible: z.boolean().optional().describe("Visibility boolean"),
-    layoutAlign: z.enum(["INHERIT", "STRETCH", "MIN", "CENTER", "MAX"]).optional().describe("Layout alignment in parent flex container"),
-    layoutGrow: z.number().optional().describe("Flex grow factor (0 or 1)"),
-    textAutoResize: z.enum(["NONE", "WIDTH_AND_HEIGHT", "HEIGHT", "TRUNCATE"]).optional().describe("Text auto-resize mode"),
-    primaryAxisAlignItems: z.enum(["MIN", "CENTER", "MAX", "SPACE_BETWEEN"]).optional().describe("Primary axis alignment for frames"),
-    counterAxisAlignItems: z.enum(["MIN", "CENTER", "MAX", "BASELINE"]).optional().describe("Counter axis alignment for frames"),
-    itemSpacing: z.number().optional().describe("AutoLayout gap between children"),
-    fontFamily: z.string().optional().describe("New font family for text nodes (e.g. 'Playfair Display', 'Inter')"),
-    fontWeight: z.string().optional().describe("New font weight/style for text nodes (e.g. 'Bold', 'Regular', 'SemiBold')"),
-    fontSize: z.number().optional().describe("New font size in pixels"),
-  },
+  updateNodePropsShape,
   async (params) => {
     if (params.image) {
       params.image = resolveLocalImage(params.image);
@@ -308,7 +331,51 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
+        },
+      ],
+    };
+  }
+);
+
+// Tool: Batch update multiple nodes in a single round-trip
+server.tool(
+  "batch_update_nodes",
+  "Update multiple existing nodes in one tool call to minimize LLM round-trips",
+  {
+    updates: z
+      .array(z.object(updateNodePropsShape))
+      .min(1)
+      .describe("List of node updates to apply"),
+  },
+  async ({ updates }) => {
+    const results: Array<{ nodeId: string; ok: boolean; error?: string }> = [];
+    for (const item of updates) {
+      const payload = { ...item };
+      if (payload.image) {
+        payload.image = resolveLocalImage(payload.image);
+      }
+      try {
+        await bridge.sendCommand("update_node", payload);
+        results.push({ nodeId: payload.nodeId, ok: true });
+      } catch (err) {
+        results.push({
+          nodeId: payload.nodeId,
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+    const failed = results.filter((r) => !r.ok).length;
+    return {
+      content: [
+        {
+          type: "text",
+          text: compactJson({
+            updated: results.length - failed,
+            failed,
+            results: failed > 0 ? results : undefined,
+          }),
         },
       ],
     };
@@ -330,7 +397,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -350,7 +417,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -373,7 +440,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -396,7 +463,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -417,7 +484,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -439,7 +506,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -461,7 +528,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -525,15 +592,16 @@ server.tool(
   "Inspect detailed properties, layout settings, dimensions, and children of any node by ID",
   {
     nodeId: z.string().describe("The Figma node ID to inspect"),
-    maxDepth: z.number().optional().describe("Maximum hierarchy depth to inspect (defaults to 3)"),
+    maxDepth: z.number().optional().describe("Maximum hierarchy depth to inspect (defaults to 2)"),
+    fields: z.array(z.string()).optional().describe("Optional list of node fields to return (e.g. ['width','height','fills'])"),
   },
-  async (params) => {
-    const result = await bridge.sendCommand("inspect_node", params);
+  async ({ nodeId, maxDepth = 2, fields }) => {
+    const result = await bridge.sendCommand("inspect_node", { nodeId, maxDepth });
     return {
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(pruneNodeData(result, { maxDepth, fields })),
         },
       ],
     };
@@ -544,14 +612,16 @@ server.tool(
 server.tool(
   "get_selection",
   "Inspect currently selected elements on the Figma canvas",
-  {},
-  async () => {
+  {
+    fields: z.array(z.string()).optional().describe("Optional list of node fields to return"),
+  },
+  async ({ fields }) => {
     const result = await bridge.sendCommand("get_selection", {});
     return {
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(pruneNodeData(result, { fields })),
         },
       ],
     };
@@ -564,14 +634,16 @@ server.tool(
   "Retrieve a token-efficient semantic outline of the active document page or a specific screen (screens, buttons, cards, inputs, and flow starting points) without heavy vector noise",
   {
     screenId: z.string().optional().describe("Optional Screen/Frame node ID to inspect. If omitted, outlines all screens on the current page."),
+    maxDepth: z.number().optional().describe("Optional max child depth to return (defaults to 3)"),
+    fields: z.array(z.string()).optional().describe("Optional list of node fields to retain"),
   },
-  async (params) => {
-    const result = await bridge.sendCommand("get_design_context", params);
+  async ({ screenId, maxDepth = 3, fields }) => {
+    const result = await bridge.sendCommand("get_design_context", { screenId });
     return {
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(pruneNodeData(result, { maxDepth, fields })),
         },
       ],
     };
@@ -605,7 +677,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -752,7 +824,7 @@ server.tool(
         content: [
           {
             type: "text",
-            text: JSON.stringify(editPlan, null, 2),
+            text: compactJson(editPlan),
           },
         ],
       };
@@ -804,7 +876,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(blueprint, null, 2),
+          text: compactJson(blueprint),
         },
       ],
     };
@@ -845,7 +917,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -866,7 +938,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -884,7 +956,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -915,7 +987,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -933,7 +1005,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -960,7 +1032,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -993,7 +1065,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -1021,7 +1093,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -1045,7 +1117,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -1083,7 +1155,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -1109,7 +1181,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -1130,7 +1202,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -1163,7 +1235,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -1188,7 +1260,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -1217,7 +1289,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -1240,7 +1312,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -1258,7 +1330,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -1283,7 +1355,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -1306,7 +1378,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(result, null, 2),
+          text: compactJson(result),
         },
       ],
     };
@@ -1363,7 +1435,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(data.nodes || data, null, 2),
+          text: compactJson(data.nodes || data),
         },
       ],
     };
@@ -1386,7 +1458,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(data.images || data, null, 2),
+          text: compactJson(data.images || data),
         },
       ],
     };
@@ -1406,7 +1478,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(data.comments || data, null, 2),
+          text: compactJson(data.comments || data),
         },
       ],
     };
@@ -1428,7 +1500,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(data, null, 2),
+          text: compactJson(data),
         },
       ],
     };
@@ -1448,7 +1520,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(data.meta || data, null, 2),
+          text: compactJson(data.meta || data),
         },
       ],
     };
@@ -1468,7 +1540,7 @@ server.tool(
       content: [
         {
           type: "text",
-          text: JSON.stringify(data.meta?.components || data, null, 2),
+          text: compactJson(data.meta?.components || data),
         },
       ],
     };
@@ -1494,7 +1566,7 @@ server.resource(
         {
           uri: "figma://document/summary",
           mimeType: "application/json",
-          text: JSON.stringify(data, null, 2),
+          text: compactJson(data),
         },
       ],
     };
@@ -1516,7 +1588,7 @@ server.resource(
         {
           uri: "figma://tokens/active",
           mimeType: "application/json",
-          text: JSON.stringify(data, null, 2),
+          text: compactJson(data),
         },
       ],
     };
@@ -1538,7 +1610,7 @@ server.resource(
         {
           uri: "figma://prototype/flows",
           mimeType: "application/json",
-          text: JSON.stringify(data, null, 2),
+          text: compactJson(data),
         },
       ],
     };
@@ -1565,22 +1637,15 @@ server.prompt(
           role: "user",
           content: {
             type: "text",
-            text: `You are an expert Principal Product Designer and Design Systems Engineer.
-Create a complete, interactive UI/UX prototype for: "${productName}".
-Number of screens: ${screenCount || "3"}.
-Theme aesthetic: ${theme || "Modern Clean Light"}.
+            text: `Design an interactive UI/UX prototype for "${productName}" (${screenCount || "3"} screens, theme: ${theme || "Modern Clean Light"}).
 
-Execute the following design process:
-1. Call 'get_document_tokens' to inspect available color and text styles in the file.
-2. For each screen in the journey, use 'generate_ui_tree' with appropriate device presets ('iPhone 16' or 'Desktop') to build production-grade AutoLayout components.
-   - STRICT CONSTRAINT: NEVER use emojis in buttons, titles, or body copy. Use 'create_svg_icon' for icons.
-   - Spacing: Strictly adhere to the 8pt grid (4, 8, 12, 16, 20, 24, 32, 40, 48px).
-   - HCI Ergonomics: Ensure interactive elements (buttons, inputs, cards) have minimum 44px touch targets (Fitts's Law / Apple HIG).
-   - Tagging: Ensure semantic 'tag' identifiers are assigned (e.g. 'login_btn', 'continue_btn', 'home_card').
-3. Mark the initial screen as a flow entrypoint using 'set_flow_starting_point'.
-4. Wire interactive transitions between screens using 'batch_link_prototype' or 'set_prototype_interaction' with 'SMART_ANIMATE' or 'SLIDE_IN'.
-5. Call 'lint_design_compliance' to verify zero HCI or typography violations.
-6. Summarize the created screens, interactive journey, and verification details for the user.`,
+Workflow (minimize round-trips):
+1. Only call 'get_document_tokens' if reusing existing file styles; otherwise use the requested theme directly.
+2. Build each screen in one call with 'generate_ui_tree' ('iPhone 16' or 'Desktop' preset):
+   - No emojis in copy (use 'create_svg_icon' if icons are needed).
+   - 8pt spacing grid; >=44px interactive touch targets; semantic 'tag' IDs for wiring.
+3. Set entry screen with 'set_flow_starting_point' and wire all transitions together using 'batch_link_prototype'.
+4. Run 'lint_design_compliance' once at the end only if fixes are needed, and return a concise summary (screen IDs, flow links, and any warnings).`,
           },
         },
       ],
@@ -1602,14 +1667,11 @@ server.prompt(
           role: "user",
           content: {
             type: "text",
-            text: `You are an Interaction Designer.
-Your task is to wire an interactive prototype for the following user journey:
-"${userJourney}".
+            text: `Wire an interactive prototype for: "${userJourney}".
 
-Step 1: Call 'get_design_context' to discover available screens, buttons, cards, and flow starting points.
-Step 2: Identify the source interactive node IDs (buttons/links) and target destination screens.
-Step 3: Call 'batch_link_prototype' or 'set_prototype_interaction' to connect the nodes with appropriate transitions ('SMART_ANIMATE', 'SLIDE_IN', 'DISSOLVE').
-Step 4: Audit the resulting prototype using 'get_prototype_connections' and report the result.`,
+1. Call 'get_design_context' (shallow maxDepth) to get screen and interactive node IDs.
+2. Wire all transitions in one call via 'batch_link_prototype' ('SMART_ANIMATE', 'SLIDE_IN', or 'DISSOLVE').
+3. Summarize the wired source->target links concisely; only call 'get_prototype_connections' if verification is requested.`,
           },
         },
       ],
@@ -1631,16 +1693,11 @@ server.prompt(
           role: "user",
           content: {
             type: "text",
-            text: `You are an expert UX & Accessibility Auditor.
-Perform a thorough UX and HCI compliance audit on ${screenName ? `the screen "${screenName}"` : "the active design page"}.
+            text: `Perform a UX & HCI compliance audit on ${screenName ? `"${screenName}"` : "the active design page"}.
 
-1. Call 'lint_design_compliance' to get an automated compliance score and list of violations:
-   - Touch targets: Identify any interactive elements < 44x44px (Apple HIG / Fitts's Law).
-   - Emojis: Flag any text nodes using emojis instead of vector SVG icons.
-   - Spacing: Identify any padding or gap settings violating the 4pt/8pt grid scale.
-   - Typography: Check for uncalibrated AUTO line-height or poor typographic scale.
-2. Call 'get_design_context' to review the overall artboard hierarchy.
-3. Provide an executive summary of the score, list specific node IDs requiring attention, and propose atomic fixes using 'update_node' or 'set_autolayout'.`,
+1. Call 'lint_design_compliance' to check touch targets (<44px), emojis, 4pt/8pt spacing, and typography scale.
+2. Only call 'get_design_context' if node hierarchy context is missing.
+3. Summarize the score and violations by node ID, and apply fixes in one batch with 'batch_update_nodes' (or 'set_autolayout' where needed).`,
           },
         },
       ],
@@ -1662,16 +1719,12 @@ server.prompt(
           role: "user",
           content: {
             type: "text",
-            text: `You are a Principal User Experience (UX) Architect and Cognitive Ergonomics Specialist.
-Your mission is to architect and audit the user experience for: "${featureName}".
+            text: `Architect and audit the UX for "${featureName}".
 
-Execute the UX Excellence Protocol:
-1. Call 'generate_state_matrix' with title="${featureName}" to guarantee the 5 Essential States (Ideal, Empty, Loading, Error, Partial) are present with zero dead ends.
-2. Call 'generate_interactive_variants' for primary interactive controls to ensure clear affordance, tactile pressed feedback, and accessible WCAG 2.4.7 focus rings.
-3. Call 'audit_ux_heuristics' to evaluate cognitive load against Hick's Law, Fitts's Law, and Miller's Law.
-4. Call 'lint_ux_microcopy' to verify goal-oriented verb+object CTAs and constructive 3-part error messaging.
-5. Call 'validate_user_journey' to ensure seamless flow continuity, non-dead-end navigation, and proper confirmation safeguards.
-6. Provide an executive UX Scorecard and recommendations for the user.`,
+1. Call 'generate_state_matrix' (title="${featureName}") for the 5 states (Ideal, Empty, Loading, Error, Partial).
+2. Call 'generate_interactive_variants' only for primary controls that lack state variants.
+3. Run 'audit_ux_heuristics', 'lint_ux_microcopy', and 'validate_user_journey' (in parallel where supported by your client).
+4. Return a concise scorecard (top issues + node IDs) without echoing raw tool JSON.`,
           },
         },
       ],
@@ -1680,7 +1733,7 @@ Execute the UX Excellence Protocol:
 );
 
 const textResult = (data: unknown) => ({
-  content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
+  content: [{ type: "text" as const, text: compactJson(data) }],
 });
 
 // ========================================================================
