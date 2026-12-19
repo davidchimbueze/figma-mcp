@@ -18,12 +18,43 @@ import {
   parseToolProfiles,
   shouldRegisterTool,
 } from "./optimize.js";
+import {
+  startBackgroundUpdateCheck,
+  getCachedUpdateInfo,
+} from "./update-check.js";
+
+const SERVER_VERSION = "2.1.1";
+
+function loadServerIcons() {
+  try {
+    const __dirname = path.dirname(fileURLToPath(import.meta.url));
+    const logoPath = path.resolve(__dirname, "../assets/logo.png");
+    if (fs.existsSync(logoPath)) {
+      const b64 = fs.readFileSync(logoPath).toString("base64");
+      return [
+        {
+          src: `data:image/png;base64,${b64}`,
+          mimeType: "image/png",
+          sizes: ["128x128"],
+        },
+      ];
+    }
+  } catch {
+    // Non-fatal if logo asset is unavailable
+  }
+  return undefined;
+}
 
 // Initialize the Figma MCP server
 const server = new McpServer(
   {
     name: "figma-mcp",
-    version: "2.1.0",
+    title: "Figma MCP",
+    version: SERVER_VERSION,
+    description:
+      "Model Context Protocol server & Figma Desktop Companion Plugin by Chimbueze David",
+    websiteUrl: "https://github.com/davidchimbueze/figma-mcp",
+    icons: loadServerIcons(),
   },
   {
     instructions:
@@ -32,6 +63,7 @@ const server = new McpServer(
 );
 
 const activeToolProfiles = parseToolProfiles();
+startBackgroundUpdateCheck(SERVER_VERSION);
 const registerTool = server.tool.bind(server);
 server.tool = ((name: string, ...rest: unknown[]) => {
   if (!shouldRegisterTool(name, activeToolProfiles)) {
@@ -47,11 +79,12 @@ server.tool(
   {},
   async () => {
     const status = bridge.getStatus();
+    const updateAvailable = getCachedUpdateInfo();
     return {
       content: [
         {
           type: "text",
-          text: compactJson(status),
+          text: compactJson(updateAvailable ? { ...status, updateAvailable } : status),
         },
       ],
     };

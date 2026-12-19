@@ -71,16 +71,16 @@ flowchart LR
 4. Press `Ctrl + Alt + P` (Windows) or `Cmd + Opt + P` (Mac) to launch the plugin window.
 
 ### Step 2: Configure Your AI Assistant
-Your AI client spawns the MCP server automatically in the background using `npx -y @chimbuezedavid/figma-mcp`—no manual terminal setup required.
+Your AI client spawns the MCP server automatically in the background using `npx -y @chimbuezedavid/figma-mcp@latest`—no manual terminal setup required. *(Using `@latest` ensures `npx` pulls new releases instead of a stale local cache.)*
 
 #### Claude Desktop
-Add to your `claude_desktop_config.json`:
+Add to your `claude_desktop_config.json` (or install `dist-release/figma-mcp.mcpb` via **Settings → Extensions**):
 ```json
 {
   "mcpServers": {
     "figma": {
       "command": "npx",
-      "args": ["-y", "@chimbuezedavid/figma-mcp"]
+      "args": ["-y", "@chimbuezedavid/figma-mcp@latest"]
     }
   }
 }
@@ -93,15 +93,17 @@ Add to `.cursor/mcp.json`:
   "mcpServers": {
     "figma": {
       "command": "npx",
-      "args": ["-y", "@chimbuezedavid/figma-mcp"]
+      "args": ["-y", "@chimbuezedavid/figma-mcp@latest"]
     }
   }
 }
 ```
 
 #### Antigravity / Gemini / Custom MCP Client
-* **Command:** `npx -y @chimbuezedavid/figma-mcp`
+* **Command:** `npx -y @chimbuezedavid/figma-mcp@latest`
 * **Transport:** `STDIO` (or Streamable HTTP at `http://127.0.0.1:3000/mcp`)
+
+> **Upgrading from an earlier version:** If you use `npx` without `@latest`, update your config to `@chimbuezedavid/figma-mcp@latest` (or run `npm i -g @chimbuezedavid/figma-mcp@latest`), and re-import `manifest.json` in Figma Desktop if the companion plugin changed.
 
 ### Step 3: Verify the Live Bridge Connection
 * In Figma Desktop, look at the **Figma MCP Bridge** plugin window.
@@ -289,6 +291,25 @@ npm run package
 # 6. Run server in development watch mode
 npm run dev:server
 ```
+
+### Publishing / Updating the npm Package
+
+1. Bump `"version"` in `packages/mcp-server/package.json` (and the server `version` in `packages/mcp-server/src/index.ts`).
+2. Build, test, and sync `plugin-dist` and docs:
+   ```bash
+   npm run build
+   npm test
+   npm run package
+   ```
+3. Dry-run and publish `@chimbuezedavid/figma-mcp` (use `npm.cmd` on Windows PowerShell if script execution is restricted):
+   ```bash
+   npm publish --workspace=@chimbuezedavid/figma-mcp --access public --dry-run
+   npm publish --workspace=@chimbuezedavid/figma-mcp --access public
+   ```
+4. Verify the live version on npm:
+   ```bash
+   npm view @chimbuezedavid/figma-mcp version
+   ```
 
 ---
 

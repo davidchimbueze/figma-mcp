@@ -181,7 +181,7 @@
     }
 
     function connectWebSocket() {
-      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+      if (isConnecting || (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING))) {
         return;
       }
 
@@ -197,9 +197,13 @@
       try {
         isConnecting = true;
         const socket = new WebSocket(currentUrl);
+        ws = socket;
 
         socket.onopen = () => {
-          ws = socket;
+          if (ws !== socket) {
+            socket.close();
+            return;
+          }
           isConnecting = false;
           setStatus("connected", "Connected");
           addLog("Connected to MCP Server bridge", "success");

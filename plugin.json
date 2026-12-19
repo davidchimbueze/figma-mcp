@@ -1,0 +1,21 @@
+{
+  "name": "figma-mcp",
+  "displayName": "Figma MCP",
+  "description": "Model Context Protocol server and Figma Desktop Companion Plugin for AI-driven UI/UX design, prototyping, and UX auditing.",
+  "version": "2.1.1",
+  "author": {
+    "name": "Chimbueze David",
+    "url": "https://github.com/davidchimbueze"
+  },
+  "homepage": "https://github.com/davidchimbueze/figma-mcp#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/davidchimbueze/figma-mcp.git"
+  },
+  "logo": "assets/logo.png",
+  "suggestedPrompts": [
+    "Tour my latest file",
+    "Run an accessibility pass",
+    "Turn my design into code"
+  ]
+}
