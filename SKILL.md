@@ -1,35 +1,56 @@
 ---
 name: figma-ai-design-prototyping
-description: Autonomous UI/UX design, AutoLayout screen generation, 5-state UI matrix, cognitive UX heuristic auditing, interactive prototyping, Figma Variables, FigJam/Slides, and Tailwind React export via the bundled Figma MCP Server (v2.0.1) and Companion Plugin.
-version: "2.0.1"
+description: Autonomous UI/UX design, AutoLayout screen generation, 5-state UI matrix, cognitive UX heuristic auditing, interactive prototyping, Figma Variables, FigJam/Slides, and Tailwind React export via @chimbuezedavid/figma-mcp (v2.1.1) and the Figma Companion Plugin.
+version: "2.1.1"
 ---
 
 # Figma AI Design & Prototyping Engine
 
-Use this skill when designing, auditing, prototyping, or exporting UI/UX screens, FigJam diagrams, Figma Slides, or design tokens in Figma through the bundled Figma MCP Server (64 tools, 3 MCP resources, and 4 guided prompts).
+Use this skill when designing, auditing, prototyping, or exporting UI/UX screens, FigJam diagrams, Figma Slides, or design tokens in Figma through the `@chimbuezedavid/figma-mcp` npm server (65 tools, 3 MCP resources, and 4 guided prompts).
 
-## 1. Prerequisites & Connection Check
+---
 
-Before modifying any Figma canvas:
+## 1. Installation & Setup (First-Time Buyers)
 
-1. Call `get_figma_status` to verify the Figma Desktop Companion Plugin is connected on `ws://localhost:3055`, check the active `editorType` (`figma`, `figjam`, or `slides`), and see open Figma tabs.
-2. If multiple Figma tabs are open, call `select_figma_file` to target the intended document.
-3. Call `get_document_info` to inspect pages, viewport bounds, top-level children, and `suggestedNextPosition` so new frames never overlap existing artboards.
-4. If the MCP server or companion plugin is not set up yet, guide the user through first-time setup from this skill's `server/` directory:
-   - Install production dependencies (requires Node.js >= 18): `npm install --omit=dev` inside `server/`
-   - In Figma Desktop: Plugins -> Development -> **Import plugin from manifest...** -> select `server/plugin-dist/manifest.json`, then launch **Figma MCP Bridge** (`Ctrl+Alt+P` on Windows / `Cmd+Opt+P` on Mac).
-   - Configure their MCP client to run `node <skill-dir>/server/dist/index.js` (STDIO) or with `--transport=http` / `--transport=sse`.
-   - Run `node <skill-dir>/server/dist/index.js doctor` to verify Node.js >= 18 and port `3055`.
+If the user has not connected Figma MCP yet, walk them through these 4 steps:
+
+1. **Verify Node.js 18+:**
+   ```bash
+   npx -y @chimbuezedavid/figma-mcp doctor
+   ```
+2. **Export & Install the Figma Desktop Companion Plugin:**
+   ```bash
+   npx -y @chimbuezedavid/figma-mcp export-plugin ./figma-companion-plugin
+   ```
+   - Open **Figma Desktop** (any design file) → right-click the canvas → **Plugins → Development → "Import plugin from manifest..."** → select `./figma-companion-plugin/manifest.json`.
+   - Press `Ctrl + Alt + P` (Windows) or `Cmd + Opt + P` (Mac) to launch **Figma MCP Bridge**.
+3. **Add the MCP Server to Your AI Client** (`claude_desktop_config.json`, `.cursor/mcp.json`, or Antigravity `mcp_config.json`):
+   ```json
+   {
+     "mcpServers": {
+       "figma": {
+         "command": "npx",
+         "args": ["-y", "@chimbuezedavid/figma-mcp"]
+       }
+     }
+   }
+   ```
+   *(Optional: set `FIGMA_ACCESS_TOKEN` in `env` only if you want headless Figma Cloud REST tools; local canvas editing requires no token.)*
+4. **Verify Connection:** The plugin window will show `● Connected (ws://localhost:3055)`. Call `get_figma_status` before editing.
+
+---
 
 ## 2. Core Workflow & Phased Confirmation Protocol
 
 Never dump sweeping, untracked changes across an existing artboard. Follow this structured workflow:
 
-1. **Inspect Context First**: Use `get_design_context` (or `figma://document/summary`) for a token-efficient semantic outline of the page, `inspect_node` (depth-capped at 4) / `get_selection` for targeted elements, and `get_document_tokens` / `get_variables` (or `figma://tokens/active`) for existing styles and variables.
+1. **Inspect Context First**: Call `get_figma_status` (and `select_figma_file` if multiple tabs are open), then `get_document_info` for pages and `suggestedNextPosition`. Use `get_design_context` (or `figma://document/summary`) for a semantic outline, `inspect_node` (depth-capped at 4) / `get_selection` for targeted elements, and `get_document_tokens` / `get_variables` (or `figma://tokens/active`) for styles and variables.
 2. **Checkpoint Before Batch Edits**: Before destructive or large-scale modifications, call `create_checkpoint` so the user can roll back via `restore_checkpoint`.
 3. **Plan & Confirm**: For multi-step redesigns or new flows, call `plan_screen_architecture` and present a concrete phase breakdown (target node IDs, layout adjustments, typography changes) for per-phase user confirmation.
 4. **Generate Atomically**: Prefer `generate_ui_tree` over dozens of primitive calls. It builds nested AutoLayout hierarchies (`iPhone 16`, `iPhone 16 Pro Max`, `Android`, `Desktop`, `Tablet` presets) with semantic tags (`{ [tag]: nodeId }`), 8pt spatial grid snapping, proportional typography leading, 44x44px minimum touch targets, and zero-emoji enforcement.
 5. **Visual Verification**: After generating or editing key screens, call `export_node_image` to inspect the 2x Retina PNG output and verify alignment, contrast, and spacing. Call `focus_viewport` to pan the user's canvas to the new work.
+
+---
 
 ## 3. Specialized Capabilities
 
